@@ -98,10 +98,10 @@ func(u *upgradeService) receipt(ctx context.Context,p upgradeReceipt,hash string
  e:=u.s.db.QueryRowContext(ctx,"SELECT id,node,target,state,created,deadline,updated,worker,credential_hash FROM agent_upgrade_job WHERE id=? AND node=?",p.ID,p.Name).Scan(&a.ID,&a.Node,&a.Target,&a.State,&a.Created,&a.Deadline,&a.Updated,&worker,&taskHash)
  if e==sql.ErrNoRows{return errUpgradeConflict};if e!=nil{return e}
  if hash!=taskHash||worker!=p.Worker||u.target!=a.Target{return errUpgradeConflict}
+ if p.Outcome!="succeeded"&&p.Outcome!="failed"&&p.Outcome!="rolled_back"{return errUpgradeConflict}
  if a.State==p.Outcome{return nil} // exact duplicate receipt
  if a.State!="dispatched"||now>=a.Deadline{return errUpgradeConflict}
  if p.Outcome=="succeeded"{n,ok:=u.s.Nodes[p.Name];if !ok||n.AgentVersion!=a.Target||n.LastSeen.Unix()<=a.Updated||now-n.LastSeen.Unix()>45{return errUpgradeConflict}}
- if p.Outcome!="succeeded"&&p.Outcome!="failed"&&p.Outcome!="rolled_back"{return errUpgradeConflict}
  _,e=u.s.db.ExecContext(ctx,"UPDATE agent_upgrade_job SET state=?,updated=? WHERE id=? AND state='dispatched'",p.Outcome,now,a.ID);return e
 }
 func(u *upgradeService) inventory(ctx context.Context,now int64)([]UpgradeNode,[]UpgradeJob,error){
