@@ -35,7 +35,7 @@ jobs:
           PY
       - name: Check deployment shell scripts
         run: |
-          bash -n scripts/monitorctl scripts/install-release.sh scripts/upgrade.sh scripts/backup.sh scripts/maintain-db.sh scripts/test-monitorctl.sh
+          for script in scripts/monitorctl scripts/install-release.sh scripts/upgrade.sh scripts/backup.sh scripts/maintain-db.sh scripts/test-monitorctl.sh; do bash -n "$script" || exit 1; done
           bash scripts/test-monitorctl.sh
       - name: Test
         run: go test ./...
@@ -66,7 +66,8 @@ jobs:
           cache: false
       - name: Check OpenWrt installer syntax
         run: |
-          sh -n scripts/install-openwrt.sh scripts/openwrt-agentctl
+          sh -n scripts/install-openwrt.sh
+          sh -n scripts/openwrt-agentctl
           go test ./cmd/monitor-openwrt-agent
       - name: Build standalone OpenWrt ARM64 Agent
         env:

@@ -69,3 +69,5 @@ Server 继续使用 SQLite WAL。连接开启自动检查点（256 页），成�
 - Linux/Windows Agent 断线退避后自动恢复，正常间隔不变；Webhook 禁止私有地址、重定向和代理绕过。升级失败恢复旧二进制。
 
 升级建议：先备份并升级 Server，再逐台升级 Agent。多网卡、VPN、OpenWrt、Windows 实际计数口径不同，升级后请检查首个新基线和随后数次上报。旧 Agent 仍兼容原有接口。
+
+RC2：Server 重启可从数据库恢复尚未首次上报的节点；已撤销节点不再出现在流量汇总中（历史仍保留）。同机 Server/Agent 升级共享回滚边界。OpenWrt 已安装旧版管理器时，应先从 V0.9.19 release 下载并校验新的 `monitor-openwrt-agentctl`，再执行 `upgrade`，保留 `/etc/monitor-agent.json`。
