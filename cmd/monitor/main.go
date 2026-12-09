@@ -275,6 +275,19 @@ func main(){
   s.periodCache.invalidate()
   w.WriteHeader(http.StatusNoContent)
  })
+ mux.HandleFunc("/api/v1/storage",func(w http.ResponseWriter,r *http.Request){
+  if !authorized(w,r){return};if r.Method!="GET"{http.Error(w,"method",405);return}
+  ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
+  info,e:=readStorageStatus(ctx,s.db,*dbpath);if e!=nil{http.Error(w,"storage status unavailable",503);return}
+  w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");json.NewEncoder(w).Encode(info)
+ })
+ mux.HandleFunc("/api/v1/traffic-daily",func(w http.ResponseWriter,r *http.Request){
+  if !authorized(w,r){return};if r.Method!="GET"{http.Error(w,"method",405);return}
+  name:=r.URL.Query().Get("name");if !validNodeName(name){http.Error(w,"invalid node",400);return}
+  ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
+  rows,e:=readDailyTraffic(ctx,s.db,name,r.URL.Query().Get("before"));if e!=nil{http.Error(w,"daily traffic unavailable",400);return}
+  w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");json.NewEncoder(w).Encode(rows)
+ })
  mux.HandleFunc("/api/v1/traffic-summary",func(w http.ResponseWriter,r *http.Request){
  if !authorized(w,r){return}
  sums,e:=s.periodCache.get(r.Context(),s.db);if e!=nil{http.Error(w,"database error",500);return}

@@ -81,7 +81,7 @@ bindHistoryPoint('history-chart','history-point','history');
 bindHistoryPoint('detail-chart','detail-point','detail');
 async function drawHistory(){if(document.hidden||$('view-statistics').hidden)return;const ticket=++historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value,metricValue=$('history-metric').value;if(!name)return;try{const r=await fetch('/api/v1/history?name='+encodeURIComponent(name)+'&hours='+encodeURIComponent($('history-hours').value));if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('history-metric').value!==metricValue)return;historyChartPoints=data;historyChartCursor=-1;$('history-point').textContent=data.length?'触摸或移动到曲线上查看具体数值':'当前时间段没有监控采样';const canvas=$('history-chart');const ctx=canvas.getContext('2d');const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);ctx.strokeStyle='#34455e';ctx.lineWidth=1;for(let y=0;y<=100;y+=25){const py=20+(100-y)/100*(h-50);ctx.beginPath();ctx.moveTo(40,py);ctx.lineTo(w-15,py);ctx.stroke();ctx.fillStyle='#a6b5c9';ctx.font='12px sans-serif';ctx.fillText(y+'%',4,py+4)}const metric=$('history-metric').value;if(data.length){const lo=data[0].time,hi=Math.max(lo+1,data[data.length-1].time);ctx.beginPath();ctx.strokeStyle='#47a0f5';ctx.lineWidth=2;data.forEach((p,i)=>{const x=40+(p.time-lo)/(hi-lo)*(w-55),y=20+(100-p[metric])/100*(h-50);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke()}$('history-status').textContent=data.length+' 个采样区间';drawTraffic()}catch(e){if(ticket===historyFetchSequence)$('history-status').textContent='历史数据获取失败：'+e.message}}
 ['history-name','history-hours','history-metric'].forEach(k=>document.addEventListener('change',e=>{if(e.target.id===k)drawHistory()}));async function drawTraffic(){if(document.hidden||$('view-statistics').hidden)return;const ticket=historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value;if(!name)return;try{const r=await fetch('/api/v1/traffic?name='+encodeURIComponent(name)+'&hours='+encodeURIComponent($('history-hours').value));if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('view-statistics').hidden)return;$('traffic-summary').textContent='接收 ↓ '+formatBytes(d.rx)+' · 发送 ↑ '+formatBytes(d.tx)+'（统计范围内的采样增量）';const max=Math.max(1,...d.buckets.map(b=>b.rx+b.tx));$('traffic-bars').innerHTML=d.buckets.slice(-24).map(b=>'<div class="item"><span>'+new Date(b.time*1000).toLocaleString()+'</span><div class="track"><div class="value" style="width:'+Math.round((b.rx+b.tx)/max*100)+'%"></div></div><span>'+formatBytes(b.rx+b.tx)+'</span></div>').join('')}catch(e){$('traffic-summary').textContent=e.message}}
-function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab)}
+function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage')refreshStorage()}
 document.querySelectorAll('.settings-tab').forEach(b=>b.addEventListener('click',()=>switchSettingsTab(b.dataset.settingsTab)));
 function toggleAddPanel(show){switchView('settings');switchSettingsTab('nodes');$('add-panel').hidden=!show;if(show){$('server-url').value=$('server-url').value||(location.origin.startsWith('https://')?location.origin:'');$('add-panel').scrollIntoView({behavior:'smooth',block:'nearest'})}}
 $('add-node').addEventListener('click',()=>toggleAddPanel(true));
@@ -538,7 +538,7 @@ function renderNode(n){
 }
 async function alertsLoad(){try{const r=await fetch('/api/v1/alerts');if(!r.ok)return;const d=await r.json(),a=d.settings;$('a-offline').value=a.offline_seconds;$('a-cpu').value=a.cpu_threshold;$('a-memory').value=a.memory_threshold;$('a-disk').value=a.disk_threshold;$('a-duration').value=a.duration_seconds;$('a-webhook').value=a.webhook||'';renderAlerts(d.events)}catch(e){$('alerts-status').textContent=e.message}}
 function alertAge(start,end){const seconds=Math.max(0,Math.floor((end||Date.now()/1000)-start));return seconds<60?seconds+'秒':seconds<3600?Math.floor(seconds/60)+'分钟':seconds<86400?Math.floor(seconds/3600)+'小时':Math.floor(seconds/86400)+'天'}
-function alertName(k){return ({offline:'节点离线',cpu:'CPU 使用率过高',memory:'内存使用率过高',disk:'磁盘使用率过高',network:'Monitor TCP 连接不稳定',quota_80:'月流量达到 80%',quota_90:'月流量达到 90%',quota_100:'月流量达到 100%',expiry_30:'30 天内到期',expiry_15:'15 天内到期',expiry_7:'7 天内到期',expiry_overdue:'服务器已到期'})[k]||k}
+function alertName(k){return ({offline:'节点离线',cpu:'CPU 使用率过高',memory:'内存使用率过高',disk:'磁盘使用率过高',network:'Monitor TCP 连接不稳定',quota_80:'月流量达到 80%',quota_90:'月流量达到 90%',quota_100:'月流量达到 100%',expiry_30:'30 天内到期',expiry_15:'15 天内到期',expiry_7:'7 天内到期',expiry_overdue:'服务器已到期',storage_low:'Server 磁盘空间不足'})[k]||k}
 let lastAlertEvents=[],alertFilter='active';
 document.querySelectorAll('[data-alert-mode]').forEach(button=>button.addEventListener('click',()=>{
  alertFilter=button.dataset.alertMode;renderAlerts(lastAlertEvents);
@@ -559,7 +559,7 @@ function renderAlerts(items){
   const content=document.createElement('div');content.className='event-content';
   const title=document.createElement('strong');title.textContent=alertName(e.kind);
   const sub=document.createElement('small');const n=cachedNodes.find(n=>n.name===e.node);
-  sub.textContent=(n?(n.display_name||n.hostname||n.name):e.node)+' · '+new Date(e.start*1000).toLocaleString()+' · '+(e.end?'持续':'已持续')+' '+alertAge(e.start,e.end);
+  sub.textContent=(n?(n.display_name||n.hostname||n.name):(e.node||'Monitor Server'))+' · '+new Date(e.start*1000).toLocaleString()+' · '+(e.end?'持续':'已持续')+' '+alertAge(e.start,e.end);
   content.append(title,sub);
   const status=document.createElement('span');status.className='event-status';status.textContent=e.end?'已恢复':'告警中';
   item.append(dot,content,status);root.append(item)
@@ -671,4 +671,24 @@ document.addEventListener('visibilitychange',()=>{
  refresh();refreshPeriods();refreshAlertEvents();
  if(currentView==='statistics')drawHistory();if(currentView==='detail')updateDetailHistory();startPolling();
 });
+let storageBusy=false,storageBefore='',storageSelected='';
+async function refreshStorage(){
+ if(storageBusy||$('settings-storage').hidden)return;storageBusy=true;
+ const sel=$('storage-node'),old=sel.value;sel.replaceChildren(...cachedNodes.map(n=>new Option(n.display_name||n.name,n.name)));if(cachedNodes.some(n=>n.name===old))sel.value=old;
+ try{const r=await fetch('/api/v1/storage',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const s=await r.json();
+ $('storage-status').textContent=s.low?'警告：Server 磁盘空间不足':'存储状态 · '+new Date().toLocaleTimeString();
+ $('storage-values').innerHTML=[['数据库',formatBytes(s.db_bytes)],['WAL',formatBytes(s.wal_bytes)],['SHM',formatBytes(s.shm_bytes)],['库内可复用空间',formatBytes(s.free_page_bytes)],['磁盘剩余',s.disk_known?formatBytes(s.disk_free)+' / '+formatBytes(s.disk_total):'未知'],['空间回收',s.auto_vacuum===2?'增量回收':'旧库，需离线压缩'],['备份文件',s.backup_bytes==null?'权限隔离，请在 Server 查看':formatBytes(s.backup_bytes)],['归档告警数量',s.archived_alerts]].map(x=>detailRow(x[0],x[1])).join('');
+ }catch(e){$('storage-status').textContent='存储状态查询失败：'+e.message}finally{storageBusy=false}
+}
+async function loadDailyStorage(older){
+ const name=$('storage-node').value;if(!name)return;if(!older||name!==storageSelected)storageBefore='';
+ storageSelected=name;const before=storageBefore;
+ try{const r=await fetch('/api/v1/traffic-daily?name='+encodeURIComponent(name)+'&before='+encodeURIComponent(before));if(!r.ok)throw Error('HTTP '+r.status);const rows=await r.json();if($('storage-node').value!==name||storageBefore!==before)return;
+ const root=$('storage-daily-list');root.replaceChildren();for(const v of rows){const line=document.createElement('div');line.textContent=v.day+' · 下载 '+formatBytes(v.rx)+' · 上传 '+formatBytes(v.tx);root.append(line)}if(!rows.length)root.textContent='没有更多记录';else storageBefore=rows[rows.length-1].day;
+ $('storage-older').disabled=rows.length<366;
+ }catch(e){$('storage-daily-list').textContent='查询失败：'+e.message}
+}
+$('storage-refresh').addEventListener('click',refreshStorage);
+$('storage-daily').addEventListener('click',()=>loadDailyStorage(false));
+$('storage-older').addEventListener('click',()=>loadDailyStorage(true));
 refresh();alertsLoad();loadNodeLimits();refreshPeriods();startPolling();`

@@ -65,6 +65,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
    <button type="button" class="settings-tab" data-settings-tab="limits" role="tab" aria-selected="false" aria-controls="settings-limits"><span class="menu-icon">◷</span><span class="menu-copy"><strong>流量与到期</strong><small>额度、时区和提醒</small></span></button>
    <button type="button" class="settings-tab" data-settings-tab="alerts" role="tab" aria-selected="false" aria-controls="settings-alerts"><span class="menu-icon">♢</span><span class="menu-copy"><strong>告警规则</strong><small>阈值、离线和通知</small></span></button>
    <button type="button" class="settings-tab" data-settings-tab="appearance" role="tab" aria-selected="false" aria-controls="settings-appearance"><span class="menu-icon">☼</span><span class="menu-copy"><strong>外观主题</strong><small>玻璃、深色、浅色</small></span></button>
+   <button type="button" class="settings-tab" data-settings-tab="storage" role="tab" aria-selected="false" aria-controls="settings-storage"><span class="menu-icon">▤</span><span class="menu-copy"><strong>存储维护</strong><small>数据库、磁盘及历史保留</small></span></button>
    <button type="button" class="settings-tab" data-settings-tab="account" role="tab" aria-selected="false" aria-controls="settings-account"><span class="menu-icon">◈</span><span class="menu-copy"><strong>账户安全</strong><small>管理员密码</small></span></button>
   </nav>
   <div class="settings-content">
@@ -152,6 +153,12 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
       <div id="card-fields-preview" class="card-fields-preview" aria-live="polite"></div>
     </section>
    </div>
+ <div class="settings-pane" id="settings-storage" role="tabpanel" hidden>
+  <section class="ui-panel"><div class="panel-title"><h3>Server 存储状态</h3><button type="button" id="storage-refresh">刷新</button></div>
+  <p id="storage-status" class="muted" role="status">按需加载</p><div id="storage-values" class="detail-data-grid"></div>
+  <p class="field-hint">原始样本 30 天；15 分钟流量 90 天（每日汇总核对一致后归档）；已恢复告警 180 天后保留月汇总。旧库物理压缩请使用 sudo monitorctl db-maintain，Web 不执行停服操作。</p>
+  <div class="panel-title"><h3>长期流量（UTC 日汇总）</h3></div><select id="storage-node" aria-label="选择节点"></select><button type="button" id="storage-daily">查询最近 366 条</button><button type="button" id="storage-older">更早记录</button><div id="storage-daily-list" role="status"></div></section>
+ </div>
    <div class="settings-pane" id="settings-account" role="tabpanel" hidden>
     <div class="settings-pane-heading"><div><h2>账户安全</h2><p class="muted">管理管理员凭据与账户访问</p></div></div>
     <section class="settings-card"><div class="settings-card-heading"><h3>管理员密码</h3><p class="muted">定期更换管理员密码，避免在不受信任的环境中保存令牌</p></div><a class="primary-link" href="/password">修改管理员密码 →</a></section>
