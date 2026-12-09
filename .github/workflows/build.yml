@@ -121,6 +121,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Resolve Go dependencies on Windows
+        run: go mod tidy
+      - name: Native Windows Go tests
+        run: go test ./cmd/monitor ./internal/netprobe
       - name: Exercise Windows system executables with missing PATH
         shell: powershell
         run: |

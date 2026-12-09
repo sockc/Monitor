@@ -28,4 +28,6 @@ grep -q 'MONITOR_ADMIN_TOKEN=%s' scripts/install-release.sh
 grep -q 'MONITOR_LISTEN=127.0.0.1:%s' scripts/install-release.sh
 grep -q "systemctl restart monitor-agent.service" scripts/rebind-agent.sh
 ! grep -q "rm -rf /var/lib/monitor" scripts/rebind-agent.sh
+grep -Fq 'if ! systemctl restart "monitor-$MODE.service"; then HEALTH_OK=false; fi' scripts/upgrade.sh
+grep -Fq 'previous binary restored but service restart failed' scripts/upgrade.sh
 echo "monitorctl command and installation smoke checks passed"

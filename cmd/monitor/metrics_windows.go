@@ -3,6 +3,7 @@
 package main
 
 import (
+ "context"
  "os"
  "os/exec"
  "runtime"
@@ -46,7 +47,8 @@ func winPercent(used,total uint64)float64{
 }
 func windowsCPUModel()string {
  cpuModelOnce.Do(func(){
-  out,e:=exec.Command("reg.exe","query",`HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0`,"/v","ProcessorNameString").Output()
+  ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
+  out,e:=exec.CommandContext(ctx,"reg.exe","query",`HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0`,"/v","ProcessorNameString").Output()
   if e!=nil{return}
   for _,line:=range strings.Split(string(out),"\n"){
    if i:=strings.Index(line,"REG_SZ");i>=0{
@@ -68,19 +70,23 @@ func windowsDisk()(total,used uint64){
  if free>capacity{free=capacity}
  return capacity,capacity-free
 }
-func windowsNetwork()(received,sent uint64){
+func windowsNetwork()(received,sent uint64,ok bool){
  // Locale-independent detection: the first data row with two decimal values
  // is the Ethernet byte counter in Windows' "netstat -e" output.
- out,e:=exec.Command("netstat.exe","-e").Output()
- if e!=nil{return 0,0}
- for _,line:=range strings.Split(string(out),"\n"){
+ ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
+ out,e:=exec.CommandContext(ctx,"netstat.exe","-e").Output()
+ if e!=nil{return 0,0,false}
+ return parseWindowsNetwork(string(out))
+}
+func parseWindowsNetwork(out string)(uint64,uint64,bool){
+ for _,line:=range strings.Split(out,"\n"){
   fields:=strings.Fields(line)
   if len(fields)<3{continue}
   a,errA:=strconv.ParseUint(fields[len(fields)-2],10,64)
   b,errB:=strconv.ParseUint(fields[len(fields)-1],10,64)
-  if errA==nil&&errB==nil{return a,b}
+  if errA==nil&&errB==nil{return a,b,true}
  }
- return 0,0
+ return 0,0,false
 }
 func collect(name string,prev cpuTimes)(Sample,cpuTimes){
  now:=readCPU()
@@ -99,7 +105,7 @@ func collect(name string,prev cpuTimes)(Sample,cpuTimes){
  }
  sample.DiskTotal,sample.DiskUsed=windowsDisk()
  sample.Disk=winPercent(sample.DiskUsed,sample.DiskTotal)
- sample.RxBytes,sample.TxBytes=windowsNetwork()
+ rx,tx,ok:=windowsNetwork();sample.RxBytes=rx;sample.TxBytes=tx;if !ok{sample.WANInterface="unavailable"}
  if up,_,_:=getTickCount64.Call();up>0{sample.Uptime=uint64(up)/1000}
  return sample,now
 }
