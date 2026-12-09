@@ -156,7 +156,16 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
  <div class="settings-pane" id="settings-storage" role="tabpanel" hidden>
   <section class="ui-panel"><div class="panel-title"><h3>Server 存储状态</h3><button type="button" id="storage-refresh">刷新</button></div>
   <p id="storage-status" class="muted" role="status">按需加载</p><div id="storage-values" class="detail-data-grid"></div>
-  <p class="field-hint">原始样本 24 小时；资源汇总 1 分钟/7 天、5 分钟/30 天、1 小时/365 天；15 分钟流量 90 天（每日汇总核对一致后归档）；已恢复告警 180 天后保留月汇总。旧库物理压缩请使用 sudo monitorctl db-maintain，Web 不执行停服操作。</p>
+  <p class="field-hint">流量与分钟级在线率独立保存；模式只影响新资源历史，已有历史按原保留规则处理。资源写入达到软上限或磁盘不足时暂停；流量、账号、配置和有效恢复点优先保护。物理压缩请使用 sudo monitorctl db-maintain。</p>
+  <div class="panel-title"><h3>资源历史存储策略</h3></div>
+  <form id="storage-policy-form">
+  <label>适用范围<select id="storage-policy-node"><option value="">全局默认</option></select></label>
+  <label>模式<select id="storage-mode"><option value="inherit">继承全局</option><option value="minimal">极简 · 不保存资源曲线</option><option value="light">轻量 · 5分钟汇总</option><option value="full">完整 · 5秒及分级汇总</option></select></label>
+  <label>新历史保留天数（1–365）<input type="number" id="storage-days" min="1" max="365" required></label>
+  <div id="storage-global-limits"><label>数据库有效页 + WAL 软上限（MiB）<input type="number" id="storage-db-limit" min="32" max="1048576" required></label><label>备份目录软上限（MiB）<input type="number" id="storage-backup-limit" min="32" max="1048576" required></label></div>
+  <p class="field-hint">轻量默认30天，完整默认365天。超过备份预算时仅在新备份验证成功后清理托管旧备份，至少保留3个恢复点；手工备份不自动删除。断电可能丢失未落盘的资源汇总，不影响已提交的流量。</p>
+  <button type="submit" id="storage-policy-save" disabled>保存策略</button><p id="storage-policy-status" role="status"></p></form>
+  <div class="panel-title"><h3>数据表实际页面占用（含索引）</h3><button type="button" id="storage-table-refresh">查询</button></div><div id="storage-tables" class="detail-data-grid" role="status"></div>
   <div class="panel-title"><h3>长期流量（UTC 日汇总）</h3></div><select id="storage-node" aria-label="选择节点"></select><button type="button" id="storage-daily">查询最近 366 条</button><button type="button" id="storage-older">更早记录</button><div id="storage-daily-list" role="status"></div></section>
  </div>
    <div class="settings-pane" id="settings-account" role="tabpanel" hidden>

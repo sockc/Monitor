@@ -283,7 +283,32 @@ func main(){
   if !authorized(w,r){return};if r.Method!="GET"{http.Error(w,"method",405);return}
   ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
   info,e:=readStorageStatus(ctx,s.db,*dbpath);if e!=nil{http.Error(w,"storage status unavailable",503);return}
+  s.RLock();info.HistoryPaused=s.resources.paused;info.PauseReason=s.resources.reason;info.DBLimitMB=s.resources.policies.Global.DBLimitMB;info.BackupLimitMB=s.resources.policies.Global.BackupLimitMB;s.RUnlock()
   w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");json.NewEncoder(w).Encode(info)
+ })
+ mux.HandleFunc("/api/v1/storage-policy",func(w http.ResponseWriter,r *http.Request){
+  if !authorized(w,r){return}
+  if r.Method=="GET"{
+   s.RLock();defer s.RUnlock()
+   w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store")
+   json.NewEncoder(w).Encode(s.resources.policies);return
+  }
+  if r.Method!="POST"{http.Error(w,"method",405);return}
+  if !sameOrigin(r){http.Error(w,"origin",403);return}
+  r.Body=http.MaxBytesReader(w,r.Body,4096);defer r.Body.Close()
+  var v storagePolicyUpdate;dec:=json.NewDecoder(r.Body);dec.DisallowUnknownFields()
+  if dec.Decode(&v)!=nil{http.Error(w,"invalid storage policy",400);return}
+  if v.Name==""{if v.Inherit||!validStoragePolicy(StoragePolicy{v.Mode,v.Days,v.DBLimitMB,v.BackupLimitMB}){http.Error(w,"invalid global storage policy",400);return}}else if !validNodeName(v.Name)||(!v.Inherit&&!validHistoryPolicy(v.Mode,v.Days)){http.Error(w,"invalid node storage policy",400);return}
+  s.Lock();defer s.Unlock()
+  if v.Name!=""{if _,ok:=s.Nodes[v.Name];!ok{http.Error(w,"unknown node",404);return}}
+  if e:=s.resources.update(r.Context(),s.db,v);e!=nil{log.Printf("storage policy update: %v",e);http.Error(w,"storage policy update failed",503);return}
+  w.WriteHeader(204)
+ })
+ mux.HandleFunc("/api/v1/storage-tables",func(w http.ResponseWriter,r *http.Request){
+  if !authorized(w,r){return};if r.Method!="GET"{http.Error(w,"method",405);return}
+  ctx,cancel:=context.WithTimeout(r.Context(),4*time.Second);defer cancel()
+  rows,e:=readStorageTables(ctx,*dbpath);if e!=nil{log.Printf("storage tables: %v",e);http.Error(w,"table statistics unavailable",503);return}
+  w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");json.NewEncoder(w).Encode(rows)
  })
  mux.HandleFunc("/api/v1/traffic-daily",func(w http.ResponseWriter,r *http.Request){
   if !authorized(w,r){return};if r.Method!="GET"{http.Error(w,"method",405);return}

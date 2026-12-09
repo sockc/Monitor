@@ -115,3 +115,61 @@ func (b *resourceBuffer)ingest(ctx context.Context,db *sql.DB,s Sample,token,leg
  b.add(hc,db,s)
  return a,w,nil
 }
+
+type storagePolicyUpdate struct{
+ Name string `json:"name"`
+ Mode string `json:"mode"`
+ Days int `json:"days"`
+ DBLimitMB int `json:"db_limit_mb"`
+ BackupLimitMB int `json:"backup_limit_mb"`
+ Inherit bool `json:"inherit"`
+}
+// Policy changes affect NEW observations only. Flush old in-memory
+// buckets before a switch; no historical deletion occurs on POST.
+func (b *resourceBuffer)update(ctx context.Context,db *sql.DB,v storagePolicyUpdate)error{
+ if v.Name==""{
+  p:=StoragePolicy{v.Mode,v.Days,v.DBLimitMB,v.BackupLimitMB};if v.Inherit||!validStoragePolicy(p){return fmt.Errorf("invalid global policy")}
+  if e:=b.flush(ctx,db,time.Now(),true);e!=nil{return e}
+  if _,e:=db.ExecContext(ctx,"UPDATE storage_policy SET mode=?,days=?,db_limit_mb=?,backup_limit_mb=? WHERE id=1",p.Mode,p.Days,p.DBLimitMB,p.BackupLimitMB);e!=nil{return e}
+  b.policies.Global=p
+ }else{
+  if !validNodeName(v.Name)||(!v.Inherit&&!validHistoryPolicy(v.Mode,v.Days)){return fmt.Errorf("invalid node policy")}
+  if e:=b.flushOne(ctx,db,v.Name);e!=nil{return e}
+  if v.Inherit{if _,e:=db.ExecContext(ctx,"DELETE FROM node_storage_policy WHERE name=?",v.Name);e!=nil{return e};delete(b.policies.Nodes,v.Name)
+  }else{if _,e:=db.ExecContext(ctx,"INSERT INTO node_storage_policy(name,mode,days) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET mode=excluded.mode,days=excluded.days",v.Name,v.Mode,v.Days);e!=nil{return e};b.policies.Nodes[v.Name]=NodeStoragePolicy{v.Mode,v.Days}}
+ }
+ b.checked=time.Time{};b.check(ctx,db,time.Now());return nil
+}
+// New data has an explicit expiration chosen when recorded. Grouping by
+// expiration prevents a later policy change from deleting protected history.
+func compactNewResources(ctx context.Context,db *sql.DB,now time.Time)error{
+ for _,v:=range []struct{from,to,age int64}{{5,60,86400},{60,300,7*86400},{300,3600,30*86400}}{
+  cutoff:=(now.Unix()-v.age)/v.to*v.to
+  for{
+   n,e:=moveResourceBatch(ctx,db,v.from,v.to,cutoff);if e!=nil{return e};if n==0{break}
+   if e=resourceYield(ctx);e!=nil{return e}
+  }
+ }
+ for _,q:=range []struct{table,where string;cutoff int64}{
+  {"resource_history","expires<=?",now.Unix()},
+  {"heartbeat_minutes","ts<?",(now.Unix()-31*86400)/60*60},
+ }{
+  for{
+   r,e:=db.ExecContext(ctx,"DELETE FROM "+q.table+" WHERE rowid IN (SELECT rowid FROM "+q.table+" WHERE "+q.where+" LIMIT 4000)",q.cutoff);if e!=nil{return e};n,e:=r.RowsAffected();if e!=nil{return e};if n==0{break};if e=resourceYield(ctx);e!=nil{return e}
+  }
+ }
+ return nil
+}
+func resourceYield(ctx context.Context)error{t:=time.NewTimer(10*time.Millisecond);defer t.Stop();select{case <-ctx.Done():return ctx.Err();case <-t.C:return nil}}
+func moveResourceBatch(ctx context.Context,db *sql.DB,from,to,cutoff int64)(int64,error){
+ tx,e:=db.BeginTx(ctx,nil);if e!=nil{return 0,e};defer tx.Rollback()
+ if _,e=tx.ExecContext(ctx,"CREATE TEMP TABLE IF NOT EXISTS resource_move_ids(id INTEGER PRIMARY KEY)");e!=nil{return 0,e}
+ if _,e=tx.ExecContext(ctx,"DELETE FROM resource_move_ids");e!=nil{return 0,e}
+ r,e:=tx.ExecContext(ctx,"INSERT INTO resource_move_ids SELECT rowid FROM resource_history WHERE span=? AND ts<? ORDER BY ts LIMIT 4000",from,cutoff);if e!=nil{return 0,e};n,e:=r.RowsAffected();if e!=nil||n==0{return n,e}
+ q:=`INSERT INTO resource_history(name,span,ts,expires,n,cpu_sum,mem_sum,disk_sum,cpu_min,cpu_max,mem_min,mem_max,disk_min,disk_max)
+ SELECT name,?,ts/?*?,expires,SUM(n),SUM(cpu_sum),SUM(mem_sum),SUM(disk_sum),MIN(cpu_min),MAX(cpu_max),MIN(mem_min),MAX(mem_max),MIN(disk_min),MAX(disk_max)
+ FROM resource_history WHERE rowid IN (SELECT id FROM resource_move_ids) GROUP BY name,ts/?,expires`+resourceUpsert
+ if _,e=tx.ExecContext(ctx,q,to,to,to,to);e!=nil{return 0,e}
+ if _,e=tx.ExecContext(ctx,"DELETE FROM resource_history WHERE rowid IN (SELECT id FROM resource_move_ids)");e!=nil{return 0,e}
+ if e=tx.Commit();e!=nil{return 0,e};return n,nil
+}
