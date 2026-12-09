@@ -64,8 +64,14 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
    await page.waitForFunction(l=>document.getElementById('nodes').dataset.layout===l,layout);
    await checkOverflow('layout '+layout);
   }
-  await page.locator('#node-search').fill('路由器');await count(1);
-  await page.locator('#node-search').fill('');await count(4);
+  assert.equal(await page.locator('#node-group').count(),0);
+  assert.equal(await page.locator('#node-search').isVisible(),false);
+  assert.equal(await page.locator('[data-view="settings"] + #nav-search-toggle').count(),1);
+  await click('#nav-search-toggle');await page.locator('#node-search').fill('路由器');await count(1);await checkOverflow('search');
+  await page.screenshot({path:path.join(out,label+'-search.png'),fullPage:true});
+  await page.keyboard.press('Escape');await count(4);assert.equal(await page.locator('#node-search').isVisible(),false);
+  await click('[data-summary-filter="online"]');await count(2);await click('[data-summary-filter="all"]');await count(4);
+  assert.match(await page.locator('#overview-ratio').innerText(),/50.0%/);
   await page.locator('#nodes [data-node="n-online"] .identity-text').click();
   await page.waitForFunction(()=>!document.getElementById('view-detail').hidden&&document.getElementById('detail-chart-status').textContent.includes('12'));
   assert.ok(await page.locator('#detail-metrics .detail-meter').count()===3);
