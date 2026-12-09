@@ -362,7 +362,7 @@ func periodTraffic(ctx context.Context,db *sql.DB)(map[string]PeriodTraffic,erro
 // Independently clamp each month's reset day to month end, avoiding February drift.
 func trafficCycleBounds(now time.Time,loc *time.Location,day int)(time.Time,time.Time){
  if day<1||day>31{day=1};local:=now.In(loc)
- boundary:=func(offset int)time.Time{first:=time.Date(local.Year(),local.Month()+time.Month(offset),1,0,0,0,0,loc);last:=time.Date(first.Year(),first.Month()+1,0,0,0,0,loc).Day();d:=day;if d>last{d=last};return time.Date(first.Year(),first.Month(),d,0,0,0,0,loc)}
+ boundary:=func(offset int)time.Time{first:=time.Date(local.Year(),local.Month()+time.Month(offset),1,0,0,0,0,loc);last:=time.Date(first.Year(),first.Month()+1,0,0,0,0,0,loc).Day();d:=day;if d>last{d=last};return time.Date(first.Year(),first.Month(),d,0,0,0,0,loc)}
  start:=boundary(0);if local.Before(start){return boundary(-1),start};return start,boundary(1)
 }
 func periodTrafficAt(ctx context.Context,db *sql.DB,now time.Time)(map[string]PeriodTraffic,error){
