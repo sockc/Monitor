@@ -143,7 +143,8 @@ func startAlertLoop(ctx context.Context,s *Store){
  ticker:=time.NewTicker(10*time.Second);defer ticker.Stop()
  for {
   select{case <-ctx.Done():return;case <-ticker.C:}
-  cfg:=getAlertSettings(s.db)
+  global:=getAlertSettings(s.db)
+  policies,err:=readManagementPolicies(ctx,s.db);if err!=nil{log.Print("node alert policy read failed");continue}
   s.RLock();nodes:=make([]Node,0,len(s.Nodes));for _,n:=range s.Nodes{nodes=append(nodes,n)};s.RUnlock()
   live:=make(map[string]bool,len(nodes));for _,n:=range nodes{live[n.Name]=true}
   for id:=range states{node,_,_:=strings.Cut(id,"|");if !live[node]{delete(states,id)}}
@@ -151,6 +152,7 @@ func startAlertLoop(ctx context.Context,s *Store){
   summaries,e:=s.periodCache.get(ctx,s.db);if e!=nil{continue}
   for _,n:=range nodes{
    if n.LastSeen.IsZero(){continue}
+   policy:=policies[n.Name];cfg:=policy.effective(global)
    tests:=[]struct{kind string;bad bool;duration time.Duration}{
     {"offline",now.Sub(n.LastSeen)>=time.Duration(cfg.OfflineSeconds)*time.Second,0},
     {"cpu",n.CPU>=cfg.CPUThreshold&&now.Sub(n.LastSeen)<30*time.Second,time.Duration(cfg.DurationSeconds)*time.Second},
@@ -166,6 +168,7 @@ func startAlertLoop(ctx context.Context,s *Store){
    }
    for _,t:=range tests{
     id:=n.Name+"|"+t.kind;st,seen:=states[id]
+    if policy.paused(t.kind,now){st.since=time.Time{};if seen{states[id]=st};continue}
     if !seen{var count int;_ = s.db.QueryRow("SELECT COUNT(*) FROM alert_events WHERE node=? AND kind=? AND end=0",n.Name,t.kind).Scan(&count);st.active=count>0}
     if t.bad{
      if st.since.IsZero(){st.since=now}

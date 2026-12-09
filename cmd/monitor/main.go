@@ -160,6 +160,7 @@ func main(){
   w.WriteHeader(204)
  })
  authorized:=auth.require
+ registerManagementPolicy(mux,s,authorized)
  auth.routes(mux)
  mux.HandleFunc("/api/v1/tokens",func(w http.ResponseWriter,r *http.Request){
   if !authorized(w,r){return}
