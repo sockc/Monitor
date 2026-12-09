@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+# Exercise embedded maintenance code on disposable files only.
+from pathlib import Path
+import tempfile, sqlite3, subprocess, sys, os, time, json
+ROOT=Path(__file__).resolve().parent.parent
+def embedded(name):
+    return (ROOT/"scripts"/name).read_text().split("<<'PY'\n",1)[1].split("\nPY\n",1)[0]
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp); db=root/"monitor.db"; backup=root/"backup";backup.mkdir()
+    c=sqlite3.connect(db)
+    c.execute("CREATE TABLE history(id INTEGER PRIMARY KEY, payload TEXT)")
+    c.executemany("INSERT INTO history(payload) VALUES(?)",[("x"*4096,) for _ in range(1500)])
+    c.execute("CREATE TABLE account(secret TEXT)");c.execute("INSERT INTO account VALUES('keep')")
+    c.commit();c.execute("DELETE FROM history WHERE id>10");c.commit();c.close()
+    before=db.stat().st_size
+    # Existing auto-vacuum=NONE DB: compact and verify live rows/credentials.
+    subprocess.run([sys.executable,"-c",embedded("maintain-db.sh"),str(db)],check=True)
+    c=sqlite3.connect(db)
+    assert c.execute("PRAGMA quick_check").fetchone()==("ok",)
+    assert c.execute("PRAGMA auto_vacuum").fetchone()==(2,)
+    assert c.execute("SELECT secret FROM account").fetchone()==("keep",)
+    assert c.execute("SELECT COUNT(*) FROM history").fetchone()==(10,)
+    c.close();assert db.stat().st_size<before
+    for i in range(10):
+        f=backup/("monitor-202601%02d-000000.db"%(i+1));f.write_bytes(b"old")
+        os.utime(f,(time.time()-40*86400+i,time.time()-40*86400+i))
+    foreign=backup/"manual-copy.db";foreign.write_bytes(b"manual")
+    symlink=backup/"monitor-20260120-000000.db";symlink.symlink_to(foreign)
+    code=embedded("backup.sh").replace('managed=os.path.abspath(dest)=="/var/backups/monitor"','managed=True')
+    subprocess.run([sys.executable,"-c",code,str(db),str(backup)],check=True)
+    managed=[p for p in backup.glob("monitor-*.db") if not p.is_symlink()]
+    assert len(managed)==3 and foreign.exists() and symlink.is_symlink()
+    latest=max(managed,key=lambda p:p.stat().st_mtime)
+    c=sqlite3.connect(latest);assert c.execute("PRAGMA quick_check").fetchone()==("ok",);assert c.execute("SELECT secret FROM account").fetchone()==("keep",);c.close()
+    assert json.loads((root/"backup-status.json").read_text())["count"]==3
+    before=set(backup.iterdir())
+    broken=root/"broken.db";broken.write_bytes(b"not a database")
+    failed=subprocess.run([sys.executable,"-c",code,str(broken),str(backup)])
+    assert failed.returncode!=0 and set(backup.iterdir())==before
+print("PASS storage compaction, verified backup, rotation and failed-backup preservation")

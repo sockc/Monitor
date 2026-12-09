@@ -53,28 +53,40 @@ func maybeCheckpointWAL(ctx context.Context,db *sql.DB,path string,threshold int
  log.Printf("database WAL checkpoint OK: before=%d MiB after=%d MiB frames=%d checkpointed=%d",before>>20,after>>20,frames,checkpointed)
  return nil
 }
+// Resume interrupted work promptly. Each committed batch is safe to repeat.
 func runDatabaseMaintenance(ctx context.Context,db *sql.DB,path string){
- clean:=func(){
+ clean:=func()bool{
   cleanCtx,cancel:=context.WithTimeout(ctx,60*time.Second);defer cancel()
-  removed,err:=pruneOldSamples(cleanCtx,db,time.Now())
-  if err!=nil{if ctx.Err()==nil{log.Printf("database retention failed: %v",err)};return}
+  now:=time.Now()
+  removed,err:=pruneOldSamples(cleanCtx,db,now)
+  if err!=nil{if ctx.Err()==nil{log.Printf("database retention failed after %d rows: %v",removed,err)};return false}
   if removed>0{log.Printf("database retention removed %d expired samples",removed)}
+  if err=archiveOldTraffic(cleanCtx,db,now);err!=nil{if ctx.Err()==nil{log.Printf("traffic retention: %v",err)};return false}
+  if err=archiveOldAlerts(cleanCtx,db,now);err!=nil{if ctx.Err()==nil{log.Printf("alert retention: %v",err)};return false}
   var mode int
-  if cleanCtx.Err()==nil&&db.QueryRowContext(cleanCtx,"PRAGMA auto_vacuum").Scan(&mode)==nil&&mode==2{if _,err:=db.ExecContext(cleanCtx,"PRAGMA incremental_vacuum(256)");err!=nil&&ctx.Err()==nil{log.Printf("incremental vacuum: %v",err)}}
+  if err=db.QueryRowContext(cleanCtx,"PRAGMA auto_vacuum").Scan(&mode);err!=nil{return false}
+  if mode==2{if _,err=db.ExecContext(cleanCtx,"PRAGMA incremental_vacuum(256)");err!=nil{if ctx.Err()==nil{log.Printf("incremental vacuum: %v",err)};return false}}
+  return true
  }
- clean()
- if n,err:=walSize(path);err==nil&&n>=walWarningBytes{
-  log.Printf("database WAL at startup: %d MiB (threshold %d MiB)",n>>20,walWarningBytes>>20)
- }else if err!=nil{log.Printf("database WAL stat: %v",err)}
- checkpointTicker:=time.NewTicker(10*time.Minute)
- retentionTicker:=time.NewTicker(24*time.Hour)
- defer checkpointTicker.Stop();defer retentionTicker.Stop()
+ check:=func()bool{
+  if err:=maybeCheckpointWAL(ctx,db,path,walWarningBytes);err!=nil{if ctx.Err()==nil{log.Printf("database maintenance: %v",err)};return false};return true
+ }
+ // Check oversized WAL immediately, rather than waiting ten minutes.
+ checkpointDelay:=10*time.Minute;if !check(){checkpointDelay=time.Minute}
+ retentionDelay:=24*time.Hour;if !clean(){retentionDelay=time.Minute}
+ checkpointTimer:=time.NewTimer(checkpointDelay);defer checkpointTimer.Stop()
+ retentionTimer:=time.NewTimer(retentionDelay);defer retentionTimer.Stop()
+ storageTicker:=time.NewTicker(time.Minute);defer storageTicker.Stop()
+ var diskState diskAlertState
+ checkStorageAlert(ctx,db,path,&diskState)
  for{
   select {
   case <-ctx.Done():return
-  case <-checkpointTicker.C:
-   if err:=maybeCheckpointWAL(ctx,db,path,walWarningBytes);err!=nil&&ctx.Err()==nil{log.Printf("database maintenance: %v",err)}
-  case <-retentionTicker.C:clean()
+  case <-checkpointTimer.C:
+   delay:=10*time.Minute;if !check(){delay=time.Minute};checkpointTimer.Reset(delay)
+  case <-retentionTimer.C:
+   delay:=24*time.Hour;if !clean(){delay=time.Minute};retentionTimer.Reset(delay)
+  case <-storageTicker.C:checkStorageAlert(ctx,db,path,&diskState)
   }
  }
 }

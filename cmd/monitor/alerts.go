@@ -69,7 +69,7 @@ func getAlertSettings(db *sql.DB)AlertSettings{
 func writeAlertSettings(db *sql.DB,c AlertSettings)error{raw,e:=json.Marshal(c);if e!=nil{return e};_,e=db.Exec("INSERT INTO alert_settings(id,config) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config",string(raw));return e}
 func readAlerts(ctx context.Context,db *sql.DB)(AlertResponse,error){
  out:=AlertResponse{Settings:getAlertSettings(db),Events:[]AlertEvent{}}
- rows,e:=db.QueryContext(ctx,"SELECT a.id,a.node,a.kind,a.start,a.end FROM alert_events a WHERE NOT EXISTS (SELECT 1 FROM agent_tokens t WHERE t.name=a.node AND t.hash='REVOKED') ORDER BY a.id DESC LIMIT 100");if e!=nil{return out,e};defer rows.Close()
+ rows,e:=db.QueryContext(ctx,"SELECT a.id,a.node,a.kind,a.start,a.end FROM alert_events a WHERE NOT EXISTS (SELECT 1 FROM agent_tokens t WHERE t.name=a.node AND t.hash='REVOKED') ORDER BY CASE WHEN a.end=0 THEN 0 ELSE 1 END,a.id DESC LIMIT 100");if e!=nil{return out,e};defer rows.Close()
  for rows.Next(){var x AlertEvent;if e=rows.Scan(&x.ID,&x.Node,&x.Kind,&x.Start,&x.End);e!=nil{return out,e};out.Events=append(out.Events,x)}
  return out,rows.Err()
 }

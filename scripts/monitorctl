@@ -5,7 +5,7 @@ set -euo pipefail
 
 SELF="/usr/local/bin/monitorctl"
 RAW="https://raw.githubusercontent.com/sockc/Monitor/main/scripts"
-VERSION="${MONITOR_VERSION:-v0.9.19}"
+VERSION="${MONITOR_VERSION:-v0.9.19.1}"
 
 note(){ printf '%s\n' "$*"; }
 fail(){ printf '错误：%s\n' "$*" >&2;exit 1; }
@@ -176,7 +176,7 @@ Monitor 管理器
   monitorctl status [server|agent]  查看服务状态
   sudo monitorctl logs server|agent 查看最近日志
   sudo monitorctl backup            备份数据库
-  sudo monitorctl db-maintain       备份后停服执行 WAL 检查点
+  sudo monitorctl db-maintain       备份后停服检查点及安全压缩
   sudo monitorctl uninstall server|agent  卸载服务（保留数据）
   sudo monitorctl self-update       更新管理器本身
   monitorctl version                显示管理器默认版本
