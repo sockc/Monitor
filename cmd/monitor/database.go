@@ -82,6 +82,9 @@ func openDB(path string)(*sql.DB,error){
  "CREATE TABLE IF NOT EXISTS agent_tokens(name TEXT PRIMARY KEY,hash TEXT NOT NULL)",
  "CREATE TABLE IF NOT EXISTS node_alert_policy(name TEXT PRIMARY KEY,config TEXT NOT NULL,maintenance_until INTEGER NOT NULL DEFAULT 0)",
  "CREATE TABLE IF NOT EXISTS management_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,node TEXT NOT NULL,action TEXT NOT NULL)",
+ "CREATE TABLE IF NOT EXISTS agent_operation(id TEXT PRIMARY KEY,node TEXT NOT NULL,credential_hash TEXT NOT NULL,instance TEXT NOT NULL,action TEXT NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL,deadline INTEGER NOT NULL,updated INTEGER NOT NULL)",
+ "CREATE INDEX IF NOT EXISTS idx_agent_operation_node ON agent_operation(node,created DESC)",
+ "CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_operation_active ON agent_operation(node) WHERE state IN ('queued','dispatched')",
  // Node removal must be safe even before alertSchema creates its indices.
  "CREATE TABLE IF NOT EXISTS alert_events (id INTEGER PRIMARY KEY AUTOINCREMENT,node TEXT NOT NULL,kind TEXT NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL DEFAULT 0)",
  "CREATE INDEX IF NOT EXISTS idx_alert_retention ON alert_events(end)",
