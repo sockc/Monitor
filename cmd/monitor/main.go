@@ -36,7 +36,7 @@ func validIPFamily(raw string,family int)bool{
  return false
 }
 
-const monitorVersion="v0.9.19.1"
+const monitorVersion="v0.9.19.2"
 type Sample struct {
  Name string `json:"name"`
  Hostname string `json:"hostname"`
@@ -111,6 +111,7 @@ func loadAgentConfig(path string)error{
  return nil
 }
 func main(){
+ versionFlag:=flag.Bool("version",false,"print Monitor version")
  mode:=flag.String("mode","server","server or agent")
  listen:=flag.String("listen",env("MONITOR_LISTEN","127.0.0.1:8090"),"HTTP listen address")
  server:=flag.String("server","","agent server URL, e.g. https://monitor.example.com")
@@ -121,6 +122,7 @@ func main(){
  file:=flag.String("data","/var/lib/monitor/nodes.json","legacy snapshot file")
  dbpath:=flag.String("db","/var/lib/monitor/monitor.db","SQLite database file")
  flag.Parse()
+ if *versionFlag{fmt.Println(monitorVersion);return}
  if *mode=="agent"&&*configFile!=""{if err:=loadAgentConfig(*configFile);err!=nil{log.Fatal(err)}}
  key:=*token;if key==""{key=os.Getenv("MONITOR_AGENT_TOKEN")}
  if key==""{log.Fatal("set -token or MONITOR_AGENT_TOKEN")}
@@ -196,7 +198,7 @@ func main(){
   json.NewEncoder(w).Encode(result)
  })
  mux.HandleFunc("/api/v1/history",func(w http.ResponseWriter,r *http.Request){
-  if !authorized(w,r){return}; name:=r.URL.Query().Get("name");hours,_:=strconv.Atoi(r.URL.Query().Get("hours"));if hours!=24&&hours!=168&&hours!=720{hours=24};if len(name)==0||len(name)>100{http.Error(w,"invalid name",400);return}
+  if !authorized(w,r){return}; name:=r.URL.Query().Get("name");hours,_:=strconv.Atoi(r.URL.Query().Get("hours"));if hours!=24&&hours!=168&&hours!=720&&hours!=8760{hours=24};if len(name)==0||len(name)>100{http.Error(w,"invalid name",400);return}
   points,e:=queryHistory(r.Context(),s.db,name,hours);if e!=nil{http.Error(w,"database error",500);return};w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");json.NewEncoder(w).Encode(points)
  })
  mux.HandleFunc("/api/v1/node-manage",func(w http.ResponseWriter,r *http.Request){

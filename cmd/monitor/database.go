@@ -43,7 +43,7 @@ func readNodeProfiles(ctx context.Context,db *sql.DB)(map[string]NodeProfile,err
  for rows.Next(){var name string;var p NodeProfile;if e=rows.Scan(&name,&p.Provider,&p.CountryCode,&p.PriceValue,&p.PriceCurrency,&p.BillingCycle,&p.PeriodStart,&p.PortMbps,&p.HasIPv4,&p.HasIPv6);e!=nil{return nil,e};out[name]=p}
  return out,rows.Err()
 }
-type Point struct{Time int64 `json:"time"`;CPU float64 `json:"cpu"`; Memory float64 `json:"memory"`; Disk float64 `json:"disk"`}
+type Point struct{Time int64 `json:"time"`;CPU float64 `json:"cpu"`; Memory float64 `json:"memory"`; Disk float64 `json:"disk"`; CPUMin float64 `json:"cpu_min"`; CPUMax float64 `json:"cpu_max"`; MemoryMin float64 `json:"memory_min"`; MemoryMax float64 `json:"memory_max"`; DiskMin float64 `json:"disk_min"`; DiskMax float64 `json:"disk_max"`; Count int64 `json:"count"`}
 func openDB(path string)(*sql.DB,error){
  if err:=os.MkdirAll(filepath.Dir(path),0700);err!=nil{return nil,err}
  db,err:=sql.Open("sqlite",path);if err!=nil{return nil,err}
@@ -60,6 +60,11 @@ func openDB(path string)(*sql.DB,error){
  "PRAGMA journal_size_limit=67108864",
  "CREATE TABLE IF NOT EXISTS samples(name TEXT NOT NULL,ts INTEGER NOT NULL,cpu REAL NOT NULL,memory REAL NOT NULL,disk REAL NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(name,ts))",
  "CREATE INDEX IF NOT EXISTS idx_samples_ts ON samples(ts)",
+ "CREATE TABLE IF NOT EXISTS node_latest(name TEXT PRIMARY KEY,ts INTEGER NOT NULL,payload TEXT NOT NULL)",
+ "CREATE TABLE IF NOT EXISTS legacy_history_baseline(name TEXT PRIMARY KEY,ts INTEGER NOT NULL,payload TEXT NOT NULL)",
+ "CREATE TABLE IF NOT EXISTS legacy_history_traffic(name TEXT NOT NULL,ts INTEGER NOT NULL,rx INTEGER NOT NULL,tx INTEGER NOT NULL,PRIMARY KEY(name,ts))",
+ "CREATE TABLE IF NOT EXISTS history_rollup(name TEXT NOT NULL,span INTEGER NOT NULL,ts INTEGER NOT NULL,n INTEGER NOT NULL,cpu_sum REAL NOT NULL,mem_sum REAL NOT NULL,disk_sum REAL NOT NULL,cpu_min REAL NOT NULL,cpu_max REAL NOT NULL,mem_min REAL NOT NULL,mem_max REAL NOT NULL,disk_min REAL NOT NULL,disk_max REAL NOT NULL,PRIMARY KEY(name,span,ts))",
+ "CREATE INDEX IF NOT EXISTS idx_history_rollup_span_ts ON history_rollup(span,ts)",
  "CREATE TABLE IF NOT EXISTS traffic_daily(name TEXT NOT NULL, day TEXT NOT NULL, rx INTEGER NOT NULL DEFAULT 0, tx INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(name,day))",
  "CREATE TABLE IF NOT EXISTS traffic_quarter(name TEXT NOT NULL, ts INTEGER NOT NULL, rx INTEGER NOT NULL DEFAULT 0, tx INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(name,ts))",
  "CREATE INDEX IF NOT EXISTS idx_traffic_quarter_ts ON traffic_quarter(ts)",
@@ -110,16 +115,20 @@ func recordSample(db *sql.DB,s Sample)error{
  _,err=db.Exec("INSERT OR REPLACE INTO samples(name,ts,cpu,memory,disk,payload) VALUES(?,?,?,?,?,?)",s.Name,s.Timestamp.Unix(),s.CPU,s.Memory,s.Disk,string(b));return err
 }
 func queryHistory(ctx context.Context,db *sql.DB,name string,hours int)([]Point,error){
- // Fixed maximum ~300 points; group buckets for range.
  step:=int64(hours*3600/240);if step<5{step=5}
- rows,err:=db.QueryContext(ctx,"SELECT (ts / ?) * ? AS bucket,AVG(cpu),AVG(memory),AVG(disk) FROM samples WHERE name=? AND ts>=? GROUP BY bucket ORDER BY bucket ASC LIMIT 300",step,step,name,time.Now().Add(-time.Duration(hours)*time.Hour).Unix())
- if err!=nil{return nil,err};defer rows.Close()
- out:=[]Point{}
- for rows.Next(){var p Point;if err=rows.Scan(&p.Time,&p.CPU,&p.Memory,&p.Disk);err!=nil{return nil,err};out=append(out,p)}
+ // Weighted averages and exact extrema survive tier transitions. Each source
+ // observation exists in only one tier (transactional move).
+ cutoff:=time.Now().Add(-time.Duration(hours)*time.Hour).Unix()
+ rows,e:=db.QueryContext(ctx,`WITH observations AS (
+ SELECT ts,1 AS n,cpu AS cs,memory AS ms,disk AS ds,cpu AS cmin,cpu AS cmax,memory AS mmin,memory AS mmax,disk AS dmin,disk AS dmax FROM samples WHERE name=? AND ts>=?
+ UNION ALL SELECT ts,n,cpu_sum,mem_sum,disk_sum,cpu_min,cpu_max,mem_min,mem_max,disk_min,disk_max FROM history_rollup WHERE name=? AND ts+span>?
+ ) SELECT ts/?*?,SUM(cs)/SUM(n),SUM(ms)/SUM(n),SUM(ds)/SUM(n),MIN(cmin),MAX(cmax),MIN(mmin),MAX(mmax),MIN(dmin),MAX(dmax),SUM(n) FROM observations GROUP BY ts/? ORDER BY ts/? LIMIT 300`,name,cutoff,name,cutoff,step,step,step,step)
+ if e!=nil{return nil,e};defer rows.Close()
+ out:=[]Point{};for rows.Next(){var p Point;if e=rows.Scan(&p.Time,&p.CPU,&p.Memory,&p.Disk,&p.CPUMin,&p.CPUMax,&p.MemoryMin,&p.MemoryMax,&p.DiskMin,&p.DiskMax,&p.Count);e!=nil{return nil,e};out=append(out,p)}
  return out,rows.Err()
 }
 func restoreNodes(s *Store)error{
- rows,err:=s.db.Query("SELECT name,payload FROM samples WHERE (name,ts) IN (SELECT name,MAX(ts) FROM samples GROUP BY name) AND name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED')");if err!=nil{return err};defer rows.Close()
+ rows,err:=s.db.Query("SELECT name,payload FROM node_latest WHERE name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED') UNION ALL SELECT name,payload FROM samples WHERE (name,ts) IN (SELECT name,MAX(ts) FROM samples GROUP BY name) AND NOT EXISTS(SELECT 1 FROM node_latest l WHERE l.name=samples.name AND l.ts>=samples.ts) AND name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED')");if err!=nil{return err};defer rows.Close()
  for rows.Next(){var name,raw string;if err=rows.Scan(&name,&raw);err!=nil{return err};var p Sample;if json.Unmarshal([]byte(raw),&p)==nil{p.Name=name;s.Nodes[name]=Node{Sample:p,LastSeen:p.Timestamp}}}
  if err:=rows.Err();err!=nil{return err};rows.Close()
  tokens,err:=s.db.Query("SELECT name,hash FROM agent_tokens");if err!=nil{return err};defer tokens.Close()
@@ -136,25 +145,24 @@ func queryTraffic(ctx context.Context,db *sql.DB,name string,hours int)(TrafficS
  // Project only network fields and aggregate in SQLite. Preserve the existing
  // historical window (first sample is a baseline) and do not rewrite stored
  // quota totals. Use the same delta policy as live ingestion.
- const q=`WITH raw AS (
- SELECT ts, CASE WHEN json_valid(payload) THEN payload ELSE NULL END AS p FROM samples WHERE name=? AND ts>=?
- ), valid AS (
- SELECT ts, COALESCE(json_extract(p,'$.uptime'),0) AS uptime,
- COALESCE(json_extract(p,'$.rx_bytes'),0) AS rx, COALESCE(json_extract(p,'$.tx_bytes'),0) AS tx,
- COALESCE(json_extract(p,'$.wan_interface'),'') AS wan,COALESCE(json_extract(p,'$.wan6_interface'),'') AS wan6 FROM raw WHERE json_type(p)='object'
- ), delta AS (
- SELECT ts,ts-lag(ts) OVER w AS dt,uptime-lag(uptime) OVER w AS du,
- rx-lag(rx) OVER w AS dr,tx-lag(tx) OVER w AS dw,
- wan,lag(wan) OVER w AS oldwan,wan6,lag(wan6) OVER w AS oldwan6
- FROM valid WINDOW w AS (ORDER BY ts)
- ), checked AS (
- SELECT ts,CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000
- AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' THEN dr ELSE 0 END AS rx,
- CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000
- AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' THEN dw ELSE 0 END AS tx FROM delta WHERE dt IS NOT NULL
- ) SELECT (ts/3600)*3600,SUM(rx),SUM(tx) FROM checked GROUP BY ts/3600 ORDER BY ts/3600`
  out:=TrafficSummary{Buckets:[]TrafficBucket{}}
- rows,err:=db.QueryContext(ctx,q,name,time.Now().Add(-time.Duration(hours)*time.Hour).Unix());if err!=nil{return out,err};defer rows.Close()
+ // Keep the legacy raw-only chart path even if other quarter buckets exist.
+ // A single SQLite snapshot prevents double-counting during tier migration.
+ cutoff:=time.Now().Add(-time.Duration(hours)*time.Hour).Unix()
+ const merged=`WITH raw AS (
+ SELECT ts, CASE WHEN json_valid(payload) THEN payload ELSE NULL END AS p FROM samples WHERE name=? AND ts>=?
+ UNION ALL SELECT ts, CASE WHEN json_valid(payload) THEN payload ELSE NULL END FROM legacy_history_baseline WHERE name=? AND ts>=? AND ts<(SELECT COALESCE(MIN(ts),9223372036854775807) FROM samples WHERE name=?)
+ ), valid AS (
+ SELECT ts,COALESCE(json_extract(p,'$.uptime'),0) AS uptime,COALESCE(json_extract(p,'$.rx_bytes'),0) AS rx,COALESCE(json_extract(p,'$.tx_bytes'),0) AS tx,COALESCE(json_extract(p,'$.wan_interface'),'') AS wan,COALESCE(json_extract(p,'$.wan6_interface'),'') AS wan6 FROM raw WHERE json_type(p)='object'
+ ), delta AS (
+ SELECT ts,ts-lag(ts) OVER w AS dt,uptime-lag(uptime) OVER w AS du,rx-lag(rx) OVER w AS dr,tx-lag(tx) OVER w AS dw,wan,lag(wan) OVER w AS oldwan,wan6,lag(wan6) OVER w AS oldwan6 FROM valid WINDOW w AS (ORDER BY ts)
+ ), fallback AS (
+ SELECT ts/900*900 AS ts,SUM(CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000 AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' THEN dr ELSE 0 END) AS rx,SUM(CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000 AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' THEN dw ELSE 0 END) AS tx FROM delta WHERE dt IS NOT NULL GROUP BY ts/900
+ UNION ALL SELECT ts,rx,tx FROM legacy_history_traffic WHERE name=? AND ts>=?
+ ), ledger AS (SELECT ts,rx,tx FROM traffic_quarter WHERE name=? AND ts>=?),
+ combined AS (SELECT ts,rx,tx FROM ledger UNION ALL SELECT f.ts,f.rx,f.tx FROM fallback f WHERE NOT EXISTS(SELECT 1 FROM ledger l WHERE l.ts=f.ts))
+ SELECT ts/3600*3600,SUM(rx),SUM(tx) FROM combined GROUP BY ts/3600 ORDER BY ts/3600`
+ rows,err:=db.QueryContext(ctx,merged,name,cutoff,name,cutoff,name,name,cutoff/900*900,name,cutoff/900*900);if err!=nil{return out,err};defer rows.Close()
  for rows.Next(){var b TrafficBucket;if err=rows.Scan(&b.Time,&b.RX,&b.TX);err!=nil{return out,err};out.RX+=b.RX;out.TX+=b.TX;out.Buckets=append(out.Buckets,b)}
  return out,rows.Err()
 }
@@ -171,6 +179,10 @@ func revokeNode(ctx context.Context,db *sql.DB,name string)error{
 func removeNode(ctx context.Context,db *sql.DB,name string)error{
  tx,err:=db.BeginTx(ctx,nil);if err!=nil{return err};defer tx.Rollback()
  if _,err=tx.ExecContext(ctx,"DELETE FROM samples WHERE name=?",name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM node_latest WHERE name=?",name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM legacy_history_traffic WHERE name=?",name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM legacy_history_baseline WHERE name=?",name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM history_rollup WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM node_metadata WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM node_favorites WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM node_geo WHERE name=?",name);err!=nil{return err}
@@ -190,6 +202,10 @@ func renameNode(ctx context.Context,db *sql.DB,old,new string)error{
  var exists int
  if err=tx.QueryRowContext(ctx,"SELECT COUNT(*) FROM agent_tokens WHERE name=?",new).Scan(&exists);err!=nil{return err};if exists>0{return fmt.Errorf("target already registered")}
  if _,err=tx.ExecContext(ctx,"UPDATE samples SET name=? WHERE name=?",new,old);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE node_latest SET name=? WHERE name=?",new,old);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE legacy_history_traffic SET name=? WHERE name=?",new,old);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE legacy_history_baseline SET name=? WHERE name=?",new,old);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE history_rollup SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE node_metadata SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE node_favorites SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE node_geo SET name=? WHERE name=?",new,old);err!=nil{return err}
@@ -256,7 +272,7 @@ func recordTrafficIncrement(db *sql.DB,current Sample)error{
 }
 func recordTrafficIncrementTx(ctx context.Context,txdb *sql.Tx,current Sample)error{
  var raw string;var ts int64
- e:=txdb.QueryRowContext(ctx,"SELECT ts,payload FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1",current.Name).Scan(&ts,&raw)
+ e:=txdb.QueryRowContext(ctx,"SELECT ts,payload FROM (SELECT ts,payload,1 AS preferred FROM node_latest WHERE name=? UNION ALL SELECT ts,payload,0 AS preferred FROM (SELECT ts,payload FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1)) ORDER BY ts DESC,preferred DESC LIMIT 1",current.Name,current.Name).Scan(&ts,&raw)
  if e==sql.ErrNoRows{return nil};if e!=nil{return e}
  var old Sample;if json.Unmarshal([]byte(raw),&old)!=nil{return nil}
  rx,tx,ok:=trafficDelta(old,current,current.Timestamp.Unix()-ts);if !ok{return nil}
@@ -271,13 +287,17 @@ func recordTrafficIncrementTx(ctx context.Context,txdb *sql.Tx,current Sample)er
 func ingestSample(ctx context.Context,db *sql.DB,s Sample,token,legacy string)(accepted,stored bool,err error){
  tx,e:=db.BeginTx(ctx,nil);if e!=nil{return false,false,e};defer tx.Rollback()
  if !validNodeToken(ctx,tx,s.Name,token,legacy){return false,false,nil}
- var latest int64
- e=tx.QueryRowContext(ctx,"SELECT ts FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1",s.Name).Scan(&latest)
+ var latest sql.NullInt64
+ e=tx.QueryRowContext(ctx,"SELECT MAX(ts) FROM (SELECT ts FROM node_latest WHERE name=? UNION ALL SELECT ts FROM (SELECT ts FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1))",s.Name,s.Name).Scan(&latest)
  if e!=nil&&e!=sql.ErrNoRows{return true,false,e}
- if e==nil&&s.Timestamp.Unix()<=latest{return true,false,nil}
+ if e==nil&&latest.Valid&&s.Timestamp.Unix()<=latest.Int64{return true,false,nil}
  if e=recordTrafficIncrementTx(ctx,tx,s);e!=nil{return true,false,e}
  b,e:=json.Marshal(s);if e!=nil{return true,false,e}
- if _,e=tx.ExecContext(ctx,"INSERT INTO samples(name,ts,cpu,memory,disk,payload) VALUES(?,?,?,?,?,?)",s.Name,s.Timestamp.Unix(),s.CPU,s.Memory,s.Disk,string(b));e!=nil{return true,false,e}
+ // History carries only the counters needed for legacy traffic queries.
+ // Full system metadata is held once per node, not repeated in each row.
+ compact,e:=json.Marshal(struct{Uptime uint64 `json:"uptime"`;RX uint64 `json:"rx_bytes"`;TX uint64 `json:"tx_bytes"`;WAN string `json:"wan_interface,omitempty"`;WAN6 string `json:"wan6_interface,omitempty"`}{s.Uptime,s.RxBytes,s.TxBytes,s.WANInterface,s.WAN6Interface});if e!=nil{return true,false,e}
+ if _,e=tx.ExecContext(ctx,"INSERT INTO samples(name,ts,cpu,memory,disk,payload) VALUES(?,?,?,?,?,?)",s.Name,s.Timestamp.Unix(),s.CPU,s.Memory,s.Disk,string(compact));e!=nil{return true,false,e}
+ if _,e=tx.ExecContext(ctx,"INSERT INTO node_latest(name,ts,payload) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET ts=excluded.ts,payload=excluded.payload",s.Name,s.Timestamp.Unix(),string(b));e!=nil{return true,false,e}
  if s.PublicIP!=""&&s.AutoLocation!=""&&validPublicIP(s.PublicIP){
   if _,e=tx.ExecContext(ctx,"INSERT INTO node_geo(name,public_ip,auto_location,country_code,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET public_ip=excluded.public_ip,auto_location=excluded.auto_location,country_code=excluded.country_code,updated_at=excluded.updated_at WHERE public_ip<>excluded.public_ip OR auto_location<>excluded.auto_location OR country_code<>excluded.country_code",s.Name,s.PublicIP,s.AutoLocation,s.CountryCode,s.Timestamp.Unix());e!=nil{return true,false,e}
  }
