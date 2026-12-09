@@ -78,7 +78,7 @@ type Sample struct {
  Timestamp time.Time `json:"timestamp"`
 }
 type Node struct { Sample; LastSeen time.Time `json:"last_seen"`; RxSpeed float64 `json:"rx_speed"`; TxSpeed float64 `json:"tx_speed"`;DiskReadSpeed float64 `json:"disk_read_speed"`;DiskWriteSpeed float64 `json:"disk_write_speed"` }
-type Store struct { sync.RWMutex; Nodes map[string]Node `json:"nodes"`; file string; db *sql.DB; periodCache periodSummaryCache }
+type Store struct { sync.RWMutex; Nodes map[string]Node `json:"nodes"`; file string; db *sql.DB; periodCache periodSummaryCache; resources *resourceBuffer }
 func (s *Store) save() error {
  s.RLock(); b,e:=json.MarshalIndent(s.Nodes,"","  ");s.RUnlock();if e!=nil{return e}
  if e=os.MkdirAll(filepath.Dir(s.file),0700);e!=nil{return e}
@@ -135,6 +135,8 @@ func main(){
  if removed,e:=purgeRevokedAlerts(context.Background(),db);e!=nil{log.Fatalf("cleanup revoked-node alerts: %v",e)}else if removed>0{log.Printf("cleaned %d legacy alerts from deleted nodes",removed)}
  if b,e:=os.ReadFile(*file);e==nil{if e=json.Unmarshal(b,&s.Nodes);e!=nil{log.Printf("invalid data file: %v",e)}}
  if e:=restoreNodes(s);e!=nil{log.Fatalf("restore nodes: %v",e)}
+ policies,e:=readStoragePolicies(context.Background(),db);if e!=nil{log.Fatalf("storage policy: %v",e)};s.resources=newResourceBuffer(policies,*dbpath)
+ s.resources.check(context.Background(),db,time.Now())
  auth,err:=newAuth(db,admin);if err!=nil{log.Fatal(err)}
  mux:=http.NewServeMux()
  mux.Handle("/static/",staticHandler())
@@ -150,7 +152,7 @@ func main(){
   // Keep deletion/rebinding and publication of the committed sample ordered.
   s.Lock();defer s.Unlock()
   sample.Timestamp=time.Now().UTC()
-  accepted,stored,e:=ingestSample(r.Context(),s.db,sample,strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "),key)
+  accepted,stored,e:=s.resources.ingest(r.Context(),s.db,sample,strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "),key)
   if e!=nil{log.Printf("ingest: %v",e);http.Error(w,"db write failed",500);return}
   if !accepted{http.Error(w,"unauthorized",401);return}
   if !stored{w.WriteHeader(204);return}
@@ -207,9 +209,9 @@ func main(){
  s.Lock();defer s.Unlock();
  switch x.Action {
  case "delete":
-   if e:=removeNode(r.Context(),s.db,x.Name);e!=nil{http.Error(w,e.Error(),500);return};delete(s.Nodes,x.Name)
+   if e:=removeNode(r.Context(),s.db,x.Name);e!=nil{http.Error(w,e.Error(),500);return};delete(s.Nodes,x.Name);delete(s.resources.pending,x.Name);delete(s.resources.latest,x.Name);delete(s.resources.policies.Nodes,x.Name)
  case "revoke":
-   if e:=revokeNode(r.Context(),s.db,x.Name);e!=nil{http.Error(w,e.Error(),500);return};delete(s.Nodes,x.Name)
+   if e:=revokeNode(r.Context(),s.db,x.Name);e!=nil{http.Error(w,e.Error(),500);return};delete(s.Nodes,x.Name);delete(s.resources.pending,x.Name);delete(s.resources.latest,x.Name)
  default:http.Error(w,"invalid action",400);return
  };s.periodCache.invalidate();w.WriteHeader(204)
  })
@@ -360,10 +362,11 @@ func main(){
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
  defer stop()
  var background sync.WaitGroup
- background.Add(3)
+ background.Add(4)
+ go func(){defer background.Done();t:=time.NewTicker(15*time.Second);defer t.Stop();for{select{case <-ctx.Done():return;case now:=<-t.C:s.Lock();fc,cancel:=context.WithTimeout(ctx,5*time.Second);if e:=s.resources.flush(fc,s.db,now,false);e!=nil&&ctx.Err()==nil{log.Printf("resource history flush: %v",e)};cancel();s.Unlock()}}}()
  go func(){defer background.Done();startAlertLoop(ctx,s)}()
  // Keep the legacy snapshot interval without rerunning retention every 30s.
- go func(){defer background.Done();t:=time.NewTicker(30*time.Second);defer t.Stop();for {
+ go func(){defer background.Done();t:=time.NewTicker(5*time.Minute);defer t.Stop();for {
   select {case <-ctx.Done():return;case <-t.C:if e:=s.save();e!=nil{log.Printf("save: %v",e)}}
  }}()
  go func(){defer background.Done();runDatabaseMaintenance(ctx,s.db,*dbpath)}()
@@ -382,6 +385,7 @@ func main(){
  stop()
  <-shutdownDone
  background.Wait()
+ s.Lock();fc,cancel:=context.WithTimeout(context.Background(),10*time.Second);if e:=s.resources.flush(fc,s.db,time.Now(),true);e!=nil{log.Printf("final optional resource flush: %v",e)};cancel();s.Unlock()
  if e:=s.save();e!=nil{log.Printf("final snapshot: %v",e)}
  if serveErr!=nil&&!errors.Is(serveErr,http.ErrServerClosed){os.Exit(1)}
 }

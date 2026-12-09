@@ -61,6 +61,15 @@ func openDB(path string)(*sql.DB,error){
  "CREATE TABLE IF NOT EXISTS samples(name TEXT NOT NULL,ts INTEGER NOT NULL,cpu REAL NOT NULL,memory REAL NOT NULL,disk REAL NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(name,ts))",
  "CREATE INDEX IF NOT EXISTS idx_samples_ts ON samples(ts)",
  "CREATE TABLE IF NOT EXISTS node_latest(name TEXT PRIMARY KEY,ts INTEGER NOT NULL,payload TEXT NOT NULL)",
+ "CREATE TABLE IF NOT EXISTS traffic_baseline(name TEXT PRIMARY KEY,ts INTEGER NOT NULL,payload TEXT NOT NULL)",
+ "CREATE TABLE IF NOT EXISTS heartbeat_minutes(name TEXT NOT NULL,ts INTEGER NOT NULL,PRIMARY KEY(name,ts))",
+ "CREATE INDEX IF NOT EXISTS idx_heartbeat_minutes_ts ON heartbeat_minutes(ts)",
+ "CREATE TABLE IF NOT EXISTS resource_history(name TEXT NOT NULL,span INTEGER NOT NULL,ts INTEGER NOT NULL,expires INTEGER NOT NULL,n INTEGER NOT NULL,cpu_sum REAL NOT NULL,mem_sum REAL NOT NULL,disk_sum REAL NOT NULL,cpu_min REAL NOT NULL,cpu_max REAL NOT NULL,mem_min REAL NOT NULL,mem_max REAL NOT NULL,disk_min REAL NOT NULL,disk_max REAL NOT NULL,PRIMARY KEY(name,span,ts,expires))",
+ "CREATE INDEX IF NOT EXISTS idx_resource_history_span_ts ON resource_history(span,ts)",
+ "CREATE INDEX IF NOT EXISTS idx_resource_history_expires ON resource_history(expires)",
+ "CREATE TABLE IF NOT EXISTS storage_policy(id INTEGER PRIMARY KEY CHECK(id=1),mode TEXT NOT NULL,days INTEGER NOT NULL,db_limit_mb INTEGER NOT NULL,backup_limit_mb INTEGER NOT NULL)",
+ "INSERT OR IGNORE INTO storage_policy VALUES(1,'light',30,256,512)",
+ "CREATE TABLE IF NOT EXISTS node_storage_policy(name TEXT PRIMARY KEY,mode TEXT NOT NULL,days INTEGER NOT NULL)",
  "CREATE TABLE IF NOT EXISTS legacy_history_baseline(name TEXT PRIMARY KEY,ts INTEGER NOT NULL,payload TEXT NOT NULL)",
  "CREATE TABLE IF NOT EXISTS legacy_history_traffic(name TEXT NOT NULL,ts INTEGER NOT NULL,rx INTEGER NOT NULL,tx INTEGER NOT NULL,PRIMARY KEY(name,ts))",
  "CREATE TABLE IF NOT EXISTS history_rollup(name TEXT NOT NULL,span INTEGER NOT NULL,ts INTEGER NOT NULL,n INTEGER NOT NULL,cpu_sum REAL NOT NULL,mem_sum REAL NOT NULL,disk_sum REAL NOT NULL,cpu_min REAL NOT NULL,cpu_max REAL NOT NULL,mem_min REAL NOT NULL,mem_max REAL NOT NULL,disk_min REAL NOT NULL,disk_max REAL NOT NULL,PRIMARY KEY(name,span,ts))",
@@ -122,14 +131,15 @@ func queryHistory(ctx context.Context,db *sql.DB,name string,hours int)([]Point,
  rows,e:=db.QueryContext(ctx,`WITH observations AS (
  SELECT ts,1 AS n,cpu AS cs,memory AS ms,disk AS ds,cpu AS cmin,cpu AS cmax,memory AS mmin,memory AS mmax,disk AS dmin,disk AS dmax FROM samples WHERE name=? AND ts>=?
  UNION ALL SELECT ts,n,cpu_sum,mem_sum,disk_sum,cpu_min,cpu_max,mem_min,mem_max,disk_min,disk_max FROM history_rollup WHERE name=? AND ts+span>?
- ) SELECT ts/?*?,SUM(cs)/SUM(n),SUM(ms)/SUM(n),SUM(ds)/SUM(n),MIN(cmin),MAX(cmax),MIN(mmin),MAX(mmax),MIN(dmin),MAX(dmax),SUM(n) FROM observations GROUP BY ts/? ORDER BY ts/? LIMIT 300`,name,cutoff,name,cutoff,step,step,step,step)
+ UNION ALL SELECT ts,n,cpu_sum,mem_sum,disk_sum,cpu_min,cpu_max,mem_min,mem_max,disk_min,disk_max FROM resource_history WHERE name=? AND ts+span>?
+ ) SELECT ts/?*?,SUM(cs)/SUM(n),SUM(ms)/SUM(n),SUM(ds)/SUM(n),MIN(cmin),MAX(cmax),MIN(mmin),MAX(mmax),MIN(dmin),MAX(dmax),SUM(n) FROM observations GROUP BY ts/? ORDER BY ts/? LIMIT 300`,name,cutoff,name,cutoff,name,cutoff,step,step,step,step)
  if e!=nil{return nil,e};defer rows.Close()
  out:=[]Point{};for rows.Next(){var p Point;if e=rows.Scan(&p.Time,&p.CPU,&p.Memory,&p.Disk,&p.CPUMin,&p.CPUMax,&p.MemoryMin,&p.MemoryMax,&p.DiskMin,&p.DiskMax,&p.Count);e!=nil{return nil,e};out=append(out,p)}
  return out,rows.Err()
 }
 func restoreNodes(s *Store)error{
  rows,err:=s.db.Query("SELECT name,payload FROM node_latest WHERE name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED') UNION ALL SELECT name,payload FROM samples WHERE (name,ts) IN (SELECT name,MAX(ts) FROM samples GROUP BY name) AND NOT EXISTS(SELECT 1 FROM node_latest l WHERE l.name=samples.name AND l.ts>=samples.ts) AND name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED')");if err!=nil{return err};defer rows.Close()
- for rows.Next(){var name,raw string;if err=rows.Scan(&name,&raw);err!=nil{return err};var p Sample;if json.Unmarshal([]byte(raw),&p)==nil{p.Name=name;s.Nodes[name]=Node{Sample:p,LastSeen:p.Timestamp}}}
+ for rows.Next(){var name,raw string;if err=rows.Scan(&name,&raw);err!=nil{return err};var p Sample;if json.Unmarshal([]byte(raw),&p)==nil{p.Name=name;if old,ok:=s.Nodes[name];!ok||!old.LastSeen.After(p.Timestamp){s.Nodes[name]=Node{Sample:p,LastSeen:p.Timestamp}}}}
  if err:=rows.Err();err!=nil{return err};rows.Close()
  tokens,err:=s.db.Query("SELECT name,hash FROM agent_tokens");if err!=nil{return err};defer tokens.Close()
  for tokens.Next(){var name,hash string;if err:=tokens.Scan(&name,&hash);err!=nil{return err}
@@ -180,6 +190,10 @@ func removeNode(ctx context.Context,db *sql.DB,name string)error{
  tx,err:=db.BeginTx(ctx,nil);if err!=nil{return err};defer tx.Rollback()
  if _,err=tx.ExecContext(ctx,"DELETE FROM samples WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM node_latest WHERE name=?",name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM node_storage_policy WHERE name=?",name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM resource_history WHERE name=?",name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM heartbeat_minutes WHERE name=?",name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM traffic_baseline WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM legacy_history_traffic WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM legacy_history_baseline WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM history_rollup WHERE name=?",name);err!=nil{return err}
@@ -203,6 +217,10 @@ func renameNode(ctx context.Context,db *sql.DB,old,new string)error{
  if err=tx.QueryRowContext(ctx,"SELECT COUNT(*) FROM agent_tokens WHERE name=?",new).Scan(&exists);err!=nil{return err};if exists>0{return fmt.Errorf("target already registered")}
  if _,err=tx.ExecContext(ctx,"UPDATE samples SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE node_latest SET name=? WHERE name=?",new,old);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE node_storage_policy SET name=? WHERE name=?",new,old);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE resource_history SET name=? WHERE name=?",new,old);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE heartbeat_minutes SET name=? WHERE name=?",new,old);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE traffic_baseline SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE legacy_history_traffic SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE legacy_history_baseline SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE history_rollup SET name=? WHERE name=?",new,old);err!=nil{return err}
@@ -272,7 +290,7 @@ func recordTrafficIncrement(db *sql.DB,current Sample)error{
 }
 func recordTrafficIncrementTx(ctx context.Context,txdb *sql.Tx,current Sample)error{
  var raw string;var ts int64
- e:=txdb.QueryRowContext(ctx,"SELECT ts,payload FROM (SELECT ts,payload,1 AS preferred FROM node_latest WHERE name=? UNION ALL SELECT ts,payload,0 AS preferred FROM (SELECT ts,payload FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1)) ORDER BY ts DESC,preferred DESC LIMIT 1",current.Name,current.Name).Scan(&ts,&raw)
+ e:=txdb.QueryRowContext(ctx,"SELECT ts,payload FROM (SELECT ts,payload,2 AS preferred FROM traffic_baseline WHERE name=? UNION ALL SELECT ts,payload,1 AS preferred FROM node_latest WHERE name=? UNION ALL SELECT ts,payload,0 AS preferred FROM (SELECT ts,payload FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1)) ORDER BY ts DESC,preferred DESC LIMIT 1",current.Name,current.Name,current.Name).Scan(&ts,&raw)
  if e==sql.ErrNoRows{return nil};if e!=nil{return e}
  var old Sample;if json.Unmarshal([]byte(raw),&old)!=nil{return nil}
  rx,tx,ok:=trafficDelta(old,current,current.Timestamp.Unix()-ts);if !ok{return nil}
@@ -284,20 +302,26 @@ func recordTrafficIncrementTx(ctx context.Context,txdb *sql.Tx,current Sample)er
 }
 // Token validation, baseline lookup, traffic totals and sample are committed
 // together. A duplicate or older server-second never replaces the baseline.
-func ingestSample(ctx context.Context,db *sql.DB,s Sample,token,legacy string)(accepted,stored bool,err error){
+func ingestSample(ctx context.Context,db *sql.DB,s Sample,token,legacy string)(accepted,stored bool,err error){return ingestWithPolicy(ctx,db,s,token,legacy,true,true)}
+func ingestWithPolicy(ctx context.Context,db *sql.DB,s Sample,token,legacy string,legacyRaw,saveLatest bool)(accepted,stored bool,err error){
  tx,e:=db.BeginTx(ctx,nil);if e!=nil{return false,false,e};defer tx.Rollback()
  if !validNodeToken(ctx,tx,s.Name,token,legacy){return false,false,nil}
  var latest sql.NullInt64
- e=tx.QueryRowContext(ctx,"SELECT MAX(ts) FROM (SELECT ts FROM node_latest WHERE name=? UNION ALL SELECT ts FROM (SELECT ts FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1))",s.Name,s.Name).Scan(&latest)
+ e=tx.QueryRowContext(ctx,"SELECT MAX(ts) FROM (SELECT ts FROM traffic_baseline WHERE name=? UNION ALL SELECT ts FROM node_latest WHERE name=? UNION ALL SELECT ts FROM (SELECT ts FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1))",s.Name,s.Name,s.Name).Scan(&latest)
  if e!=nil&&e!=sql.ErrNoRows{return true,false,e}
  if e==nil&&latest.Valid&&s.Timestamp.Unix()<=latest.Int64{return true,false,nil}
  if e=recordTrafficIncrementTx(ctx,tx,s);e!=nil{return true,false,e}
- b,e:=json.Marshal(s);if e!=nil{return true,false,e}
  // History carries only the counters needed for legacy traffic queries.
  // Full system metadata is held once per node, not repeated in each row.
  compact,e:=json.Marshal(struct{Uptime uint64 `json:"uptime"`;RX uint64 `json:"rx_bytes"`;TX uint64 `json:"tx_bytes"`;WAN string `json:"wan_interface,omitempty"`;WAN6 string `json:"wan6_interface,omitempty"`}{s.Uptime,s.RxBytes,s.TxBytes,s.WANInterface,s.WAN6Interface});if e!=nil{return true,false,e}
- if _,e=tx.ExecContext(ctx,"INSERT INTO samples(name,ts,cpu,memory,disk,payload) VALUES(?,?,?,?,?,?)",s.Name,s.Timestamp.Unix(),s.CPU,s.Memory,s.Disk,string(compact));e!=nil{return true,false,e}
- if _,e=tx.ExecContext(ctx,"INSERT INTO node_latest(name,ts,payload) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET ts=excluded.ts,payload=excluded.payload",s.Name,s.Timestamp.Unix(),string(b));e!=nil{return true,false,e}
+ if legacyRaw{if _,e=tx.ExecContext(ctx,"INSERT INTO samples(name,ts,cpu,memory,disk,payload) VALUES(?,?,?,?,?,?)",s.Name,s.Timestamp.Unix(),s.CPU,s.Memory,s.Disk,string(compact));e!=nil{return true,false,e}}
+ if _,e=tx.ExecContext(ctx,"INSERT INTO traffic_baseline(name,ts,payload) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET ts=excluded.ts,payload=excluded.payload",s.Name,s.Timestamp.Unix(),string(compact));e!=nil{return true,false,e}
+ // Uptime coverage is essential, even in minimal mode. One row per observed minute.
+ if _,e=tx.ExecContext(ctx,"INSERT OR IGNORE INTO heartbeat_minutes(name,ts) VALUES(?,?)",s.Name,s.Timestamp.Unix()/60*60);e!=nil{return true,false,e}
+ if saveLatest{
+  b,e:=json.Marshal(s);if e!=nil{return true,false,e}
+  if _,e=tx.ExecContext(ctx,"INSERT INTO node_latest(name,ts,payload) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET ts=excluded.ts,payload=excluded.payload",s.Name,s.Timestamp.Unix(),string(b));e!=nil{return true,false,e}
+ }
  if s.PublicIP!=""&&s.AutoLocation!=""&&validPublicIP(s.PublicIP){
   if _,e=tx.ExecContext(ctx,"INSERT INTO node_geo(name,public_ip,auto_location,country_code,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET public_ip=excluded.public_ip,auto_location=excluded.auto_location,country_code=excluded.country_code,updated_at=excluded.updated_at WHERE public_ip<>excluded.public_ip OR auto_location<>excluded.auto_location OR country_code<>excluded.country_code",s.Name,s.PublicIP,s.AutoLocation,s.CountryCode,s.Timestamp.Unix());e!=nil{return true,false,e}
  }

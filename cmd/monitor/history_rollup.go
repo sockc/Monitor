@@ -36,7 +36,7 @@ func moveHistoryBatch(ctx context.Context,db *sql.DB,from,to,cutoff int64)(int64
  n,e:=r.RowsAffected();if e!=nil||n==0{return n,e}
  // Legacy installations can contain raw-only traffic. Preserve per-hour
  // estimates for hours with no authoritative quarter ledger, before deleting.
- if from==0{if e=archiveLegacyTraffic(ctx,tx);e!=nil{return 0,e}}
+ if from==0{if e=archiveLegacyTraffic(ctx,tx);e!=nil{return 0,e};if _,e=tx.ExecContext(ctx,"INSERT OR IGNORE INTO heartbeat_minutes(name,ts) SELECT name,ts/60*60 FROM samples WHERE rowid IN (SELECT id FROM history_move_ids) GROUP BY name,ts/60");e!=nil{return 0,e}}
  q:=`WITH source(name,ts,n,cs,ms,ds,cmin,cmax,mmin,mmax,dmin,dmax) AS (SELECT `+selectCols+` FROM `+table+` WHERE rowid IN (SELECT id FROM history_move_ids))
  INSERT INTO history_rollup(name,span,ts,n,cpu_sum,mem_sum,disk_sum,cpu_min,cpu_max,mem_min,mem_max,disk_min,disk_max)
  SELECT name,?,ts/?*?,SUM(n),SUM(cs),SUM(ms),SUM(ds),MIN(cmin),MAX(cmax),MIN(mmin),MAX(mmax),MIN(dmin),MAX(dmax) FROM source GROUP BY name,ts/?
