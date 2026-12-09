@@ -5,20 +5,53 @@ MODE="${1:-}";[[ "$MODE" == server || "$MODE" == agent ]] || { echo "Usage: sudo
 VERSION="${MONITOR_VERSION:-v0.9.19.1}"
 ARCH="$(uname -m)";case "$ARCH" in x86_64)ARCH=amd64;;aarch64|arm64)ARCH=arm64;;*)exit 1;;esac
 ROOT="https://github.com/sockc/Monitor/releases/download/$VERSION"
-T="$(mktemp -d)";trap 'rm -rf "$T"' EXIT
+command -v flock >/dev/null || { echo "flock required" >&2;exit 1; }
+exec 9>/run/lock/monitor-maintenance.lock
+flock -n 9 || { echo "Monitor upgrade/maintenance already running" >&2;exit 1; }
+T="$(mktemp -d)"
+STOPPED=false
+cleanup(){ rc=$?;trap - EXIT
+ if [[ "$STOPPED" == true ]];then systemctl start monitor-server.service || { echo "Server restart failed" >&2;rc=1; };fi
+ rm -rf "$T";exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+echo "[1/5] Downloading $VERSION and verifying SHA256"
 curl -fLsS --retry 3 "$ROOT/monitor-linux-$ARCH" -o "$T/monitor"
 curl -fLsS --retry 3 "$ROOT/SHA256SUMS" -o "$T/SHA256SUMS"
 (cd "$T";grep "monitor-linux-$ARCH$" SHA256SUMS | sed -E "s@[^[:space:]]*monitor-linux-$ARCH@monitor@" | sha256sum -c -)
 systemctl is-active --quiet "monitor-$MODE.service" || { echo "service not running" >&2;exit 1; }
+if cmp -s "$T/monitor" /usr/local/bin/monitor;then echo "Already installed: $VERSION; no backup or restart needed";exit 0;fi
+echo "[2/5] Verified database backup (Server only)"
 if [[ "$MODE" == server ]];then
  SCRIPT="$(dirname "$0")/backup.sh"
- if [[ -f "$SCRIPT" ]];then bash "$SCRIPT";else echo "Run a database backup before upgrading" >&2;exit 1;fi
+ if [[ ! -f "$SCRIPT" ]];then echo "Run a database backup before upgrading" >&2;exit 1;fi
+ # Large SQLite databases are particularly prone to online-backup restarts.
+ # Prefer an explicitly reported offline snapshot for > 512 MiB, or fall
+ # back after a bounded online attempt. Never bypass a failed backup.
+ DB=/var/lib/monitor/monitor.db
+ [[ -f "$DB" ]] || exit 1
+ command -v lsof >/dev/null || { echo "lsof required for offline backup safety" >&2;exit 1; }
+ SIZE=$(stat -c %s "$DB")
+ if [[ "$SIZE" -le 536870912 ]] && MONITOR_BACKUP_TIMEOUT=120 MONITOR_BACKUP_COMPRESS=1 bash "$SCRIPT";then
+  echo "Online backup verified"
+ else
+  echo "Large database or online backup failed; stopping Server for consistent backup"
+  STOPPED=true
+  systemctl stop monitor-server.service
+  if lsof "$DB" "$DB-wal" "$DB-shm" 2>/dev/null;then echo "Database still open; upgrade refused" >&2;exit 1;fi
+  MONITOR_BACKUP_TIMEOUT=900 MONITOR_BACKUP_COMPRESS=1 bash "$SCRIPT"
+ fi
 fi
+echo "[3/5] Installing verified binary"
 cp -p /usr/local/bin/monitor "$T/previous"
 install -m 0755 "$T/monitor" /usr/local/bin/monitor.new
 mv -f /usr/local/bin/monitor.new /usr/local/bin/monitor
+echo "[4/5] Restarting services"
 HEALTH_OK=true
 if ! systemctl restart "monitor-$MODE.service"; then HEALTH_OK=false; fi
+if [[ "$MODE" == server && "$HEALTH_OK" == true ]];then STOPPED=false;fi
 # Shared binary: include an already-running Agent in the same rollback boundary.
 RESTART_AGENT=false
 if [[ "$MODE" == server ]] && systemctl is-active --quiet monitor-agent.service;then
@@ -26,6 +59,7 @@ if [[ "$MODE" == server ]] && systemctl is-active --quiet monitor-agent.service;
  if ! systemctl restart monitor-agent.service;then HEALTH_OK=false;fi
 fi
 sleep 3
+echo "[5/5] Verifying health; rollback on failure"
 if [[ "$MODE" == server ]]; then
  PORT="${MONITOR_HEALTH_PORT:-}"
  if [[ -z "$PORT" ]]; then
@@ -45,6 +79,7 @@ if ! systemctl is-active --quiet "monitor-$MODE.service" || [[ "$HEALTH_OK" != t
  if ! systemctl restart "monitor-$MODE.service"; then ROLLBACK_OK=false;fi
  if [[ "$RESTART_AGENT" == true ]] && ! systemctl restart monitor-agent.service;then ROLLBACK_OK=false;fi
  if [[ "$ROLLBACK_OK" != true ]];then echo "Upgrade failed; previous binary restored but service restart failed" >&2;exit 1;fi
+ STOPPED=false
  echo "Upgrade failed; binary rolled back" >&2
  exit 1
 fi

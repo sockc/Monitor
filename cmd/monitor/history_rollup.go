@@ -49,7 +49,7 @@ func moveHistoryBatch(ctx context.Context,db *sql.DB,from,to,cutoff int64)(int64
 func archiveLegacyTraffic(ctx context.Context,tx *sql.Tx)error{
  // New installations have an authoritative traffic ledger. For legacy raw
  // rows lacking it, preserve the hourly estimate without altering quotas.
- rows,e:=tx.QueryContext(ctx,"SELECT name,ts,payload FROM samples WHERE rowid IN (SELECT id FROM history_move_ids) AND json_valid(payload) AND json_type(payload,'$.name') IS NOT NULL ORDER BY name,ts");if e!=nil{return e}
+ rows,e:=tx.QueryContext(ctx,"SELECT name,ts,payload FROM samples WHERE rowid IN (SELECT id FROM history_move_ids) AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.name') IS NOT NULL ELSE 0 END ORDER BY name,ts");if e!=nil{return e}
  type rec struct{name string;ts int64;raw string};var batch []rec
  for rows.Next(){var r rec;if e=rows.Scan(&r.name,&r.ts,&r.raw);e!=nil{rows.Close();return e};batch=append(batch,r)}
  e=rows.Err();rows.Close();if e!=nil{return e}

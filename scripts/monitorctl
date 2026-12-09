@@ -133,8 +133,17 @@ backup_server(){
 maintain_server_db(){
  need_root "db-maintain"
  installed server || fail "未检测到 Monitor Server"
- note "先执行 SQLite 在线备份；成功后短暂停止 Server 并执行检查点。"
- backup_server || fail "数据库备份失败，未执行维护"
+ note "先创建验证备份，再短暂停止 Server 执行检查点及安全压缩。"
+ available flock
+ exec 9>/run/lock/monitor-maintenance.lock
+ flock -n 9 || fail "已有升级或数据库维护任务运行"
+ if [[ "$(stat -c %s /var/lib/monitor/monitor.db)" -gt 536870912 ]];then
+  available lsof
+  note "大型数据库：停服创建一致性备份，完成后恢复服务。"
+  (trap 'systemctl start monitor-server.service' EXIT;systemctl stop monitor-server.service; if lsof /var/lib/monitor/monitor.db /var/lib/monitor/monitor.db-wal /var/lib/monitor/monitor.db-shm 2>/dev/null;then exit 1;fi; MONITOR_BACKUP_TIMEOUT=900 MONITOR_BACKUP_COMPRESS=1 backup_server) || fail "数据库备份失败，未执行维护"
+ else
+  MONITOR_BACKUP_COMPRESS=1 backup_server || fail "数据库备份失败，未执行维护"
+ fi
  MONITOR_BACKUP_CONFIRMED=1 with_scripts maintain-db.sh
 }
 uninstall_role(){

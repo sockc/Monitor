@@ -111,6 +111,7 @@ func loadAgentConfig(path string)error{
  return nil
 }
 func main(){
+ versionFlag:=flag.Bool("version",false,"print Monitor version")
  mode:=flag.String("mode","server","server or agent")
  listen:=flag.String("listen",env("MONITOR_LISTEN","127.0.0.1:8090"),"HTTP listen address")
  server:=flag.String("server","","agent server URL, e.g. https://monitor.example.com")
@@ -121,6 +122,7 @@ func main(){
  file:=flag.String("data","/var/lib/monitor/nodes.json","legacy snapshot file")
  dbpath:=flag.String("db","/var/lib/monitor/monitor.db","SQLite database file")
  flag.Parse()
+ if *versionFlag{fmt.Println(monitorVersion);return}
  if *mode=="agent"&&*configFile!=""{if err:=loadAgentConfig(*configFile);err!=nil{log.Fatal(err)}}
  key:=*token;if key==""{key=os.Getenv("MONITOR_AGENT_TOKEN")}
  if key==""{log.Fatal("set -token or MONITOR_AGENT_TOKEN")}
