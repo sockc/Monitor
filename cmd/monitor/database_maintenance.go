@@ -72,7 +72,8 @@ func runDatabaseMaintenance(ctx context.Context,db *sql.DB,path string){
  }
  // Check oversized WAL immediately, rather than waiting ten minutes.
  checkpointDelay:=10*time.Minute;if !check(){checkpointDelay=time.Minute}
- retentionDelay:=time.Hour;if !clean(){retentionDelay=time.Minute}
+ // Delay first destructive tier move until after the upgrade health check.
+ retentionDelay:=time.Minute
  checkpointTimer:=time.NewTimer(checkpointDelay);defer checkpointTimer.Stop()
  retentionTimer:=time.NewTimer(retentionDelay);defer retentionTimer.Stop()
  storageTicker:=time.NewTicker(time.Minute);defer storageTicker.Stop()

@@ -128,7 +128,7 @@ func queryHistory(ctx context.Context,db *sql.DB,name string,hours int)([]Point,
  return out,rows.Err()
 }
 func restoreNodes(s *Store)error{
- rows,err:=s.db.Query("SELECT name,payload FROM node_latest WHERE name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED') UNION ALL SELECT name,payload FROM samples WHERE (name,ts) IN (SELECT name,MAX(ts) FROM samples GROUP BY name) AND name NOT IN (SELECT name FROM node_latest) AND name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED')");if err!=nil{return err};defer rows.Close()
+ rows,err:=s.db.Query("SELECT name,payload FROM node_latest WHERE name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED') UNION ALL SELECT name,payload FROM samples WHERE (name,ts) IN (SELECT name,MAX(ts) FROM samples GROUP BY name) AND NOT EXISTS(SELECT 1 FROM node_latest l WHERE l.name=samples.name AND l.ts>=samples.ts) AND name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED')");if err!=nil{return err};defer rows.Close()
  for rows.Next(){var name,raw string;if err=rows.Scan(&name,&raw);err!=nil{return err};var p Sample;if json.Unmarshal([]byte(raw),&p)==nil{p.Name=name;s.Nodes[name]=Node{Sample:p,LastSeen:p.Timestamp}}}
  if err:=rows.Err();err!=nil{return err};rows.Close()
  tokens,err:=s.db.Query("SELECT name,hash FROM agent_tokens");if err!=nil{return err};defer tokens.Close()
@@ -145,35 +145,24 @@ func queryTraffic(ctx context.Context,db *sql.DB,name string,hours int)(TrafficS
  // Project only network fields and aggregate in SQLite. Preserve the existing
  // historical window (first sample is a baseline) and do not rewrite stored
  // quota totals. Use the same delta policy as live ingestion.
- const q=`WITH raw AS (
- SELECT ts, CASE WHEN json_valid(payload) THEN payload ELSE NULL END AS p FROM samples WHERE name=? AND ts>=?
- ), valid AS (
- SELECT ts, COALESCE(json_extract(p,'$.uptime'),0) AS uptime,
- COALESCE(json_extract(p,'$.rx_bytes'),0) AS rx, COALESCE(json_extract(p,'$.tx_bytes'),0) AS tx,
- COALESCE(json_extract(p,'$.wan_interface'),'') AS wan,COALESCE(json_extract(p,'$.wan6_interface'),'') AS wan6 FROM raw WHERE json_type(p)='object'
- ), delta AS (
- SELECT ts,ts-lag(ts) OVER w AS dt,uptime-lag(uptime) OVER w AS du,
- rx-lag(rx) OVER w AS dr,tx-lag(tx) OVER w AS dw,
- wan,lag(wan) OVER w AS oldwan,wan6,lag(wan6) OVER w AS oldwan6
- FROM valid WINDOW w AS (ORDER BY ts)
- ), checked AS (
- SELECT ts,CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000
- AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' THEN dr ELSE 0 END AS rx,
- CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000
- AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' THEN dw ELSE 0 END AS tx FROM delta WHERE dt IS NOT NULL
- ) SELECT (ts/3600)*3600,SUM(rx),SUM(tx) FROM checked GROUP BY ts/3600 ORDER BY ts/3600`
  out:=TrafficSummary{Buckets:[]TrafficBucket{}}
- // The durable quarter-hour ledger is independent of raw sample retention.
- // Use it when present; preserve the legacy fallback for imported raw-only data.
+ // Keep the legacy raw-only chart path even if other quarter buckets exist.
+ // A single SQLite snapshot prevents double-counting during tier migration.
  cutoff:=time.Now().Add(-time.Duration(hours)*time.Hour).Unix()
- var count int
- if err:=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM (SELECT name,ts FROM traffic_quarter UNION ALL SELECT name,ts FROM legacy_history_traffic) WHERE name=? AND ts>=?",name,cutoff/900*900).Scan(&count);err!=nil{return out,err}
- if count>0{
-  rows,e:=db.QueryContext(ctx,"SELECT ts/3600*3600,SUM(rx),SUM(tx) FROM (SELECT name,ts,rx,tx FROM traffic_quarter UNION ALL SELECT l.name,l.ts,l.rx,l.tx FROM legacy_history_traffic l WHERE NOT EXISTS(SELECT 1 FROM traffic_quarter q WHERE q.name=l.name AND q.ts=l.ts)) WHERE name=? AND ts>=? GROUP BY ts/3600 ORDER BY ts/3600",name,cutoff/900*900);if e!=nil{return out,e};defer rows.Close()
-  for rows.Next(){var b TrafficBucket;if e=rows.Scan(&b.Time,&b.RX,&b.TX);e!=nil{return out,e};out.RX+=b.RX;out.TX+=b.TX;out.Buckets=append(out.Buckets,b)}
-  return out,rows.Err()
- }
- rows,err:=db.QueryContext(ctx,q,name,cutoff);if err!=nil{return out,err};defer rows.Close()
+ const merged=`WITH raw AS (
+ SELECT ts, CASE WHEN json_valid(payload) THEN payload ELSE NULL END AS p FROM samples WHERE name=? AND ts>=?
+ UNION ALL SELECT ts, CASE WHEN json_valid(payload) THEN payload ELSE NULL END FROM legacy_history_baseline WHERE name=? AND ts>=? AND ts<(SELECT COALESCE(MIN(ts),9223372036854775807) FROM samples WHERE name=?)
+ ), valid AS (
+ SELECT ts,COALESCE(json_extract(p,'$.uptime'),0) AS uptime,COALESCE(json_extract(p,'$.rx_bytes'),0) AS rx,COALESCE(json_extract(p,'$.tx_bytes'),0) AS tx,COALESCE(json_extract(p,'$.wan_interface'),'') AS wan,COALESCE(json_extract(p,'$.wan6_interface'),'') AS wan6 FROM raw WHERE json_type(p)='object'
+ ), delta AS (
+ SELECT ts,ts-lag(ts) OVER w AS dt,uptime-lag(uptime) OVER w AS du,rx-lag(rx) OVER w AS dr,tx-lag(tx) OVER w AS dw,wan,lag(wan) OVER w AS oldwan,wan6,lag(wan6) OVER w AS oldwan6 FROM valid WINDOW w AS (ORDER BY ts)
+ ), fallback AS (
+ SELECT ts/900*900 AS ts,SUM(CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000 AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' THEN dr ELSE 0 END) AS rx,SUM(CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000 AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' THEN dw ELSE 0 END) AS tx FROM delta WHERE dt IS NOT NULL GROUP BY ts/900
+ UNION ALL SELECT ts,rx,tx FROM legacy_history_traffic WHERE name=? AND ts>=?
+ ), ledger AS (SELECT ts,rx,tx FROM traffic_quarter WHERE name=? AND ts>=?),
+ combined AS (SELECT ts,rx,tx FROM ledger UNION ALL SELECT f.ts,f.rx,f.tx FROM fallback f WHERE NOT EXISTS(SELECT 1 FROM ledger l WHERE l.ts=f.ts))
+ SELECT ts/3600*3600,SUM(rx),SUM(tx) FROM combined GROUP BY ts/3600 ORDER BY ts/3600`
+ rows,err:=db.QueryContext(ctx,merged,name,cutoff,name,cutoff,name,name,cutoff/900*900,name,cutoff/900*900);if err!=nil{return out,err};defer rows.Close()
  for rows.Next(){var b TrafficBucket;if err=rows.Scan(&b.Time,&b.RX,&b.TX);err!=nil{return out,err};out.RX+=b.RX;out.TX+=b.TX;out.Buckets=append(out.Buckets,b)}
  return out,rows.Err()
 }
@@ -283,7 +272,7 @@ func recordTrafficIncrement(db *sql.DB,current Sample)error{
 }
 func recordTrafficIncrementTx(ctx context.Context,txdb *sql.Tx,current Sample)error{
  var raw string;var ts int64
- e:=txdb.QueryRowContext(ctx,"SELECT ts,payload FROM (SELECT ts,payload FROM node_latest WHERE name=? UNION ALL SELECT ts,payload FROM samples WHERE name=? AND NOT EXISTS (SELECT 1 FROM node_latest WHERE name=?)) ORDER BY ts DESC LIMIT 1",current.Name,current.Name,current.Name).Scan(&ts,&raw)
+ e:=txdb.QueryRowContext(ctx,"SELECT ts,payload FROM (SELECT ts,payload,1 AS preferred FROM node_latest WHERE name=? UNION ALL SELECT ts,payload,0 AS preferred FROM (SELECT ts,payload FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1)) ORDER BY ts DESC,preferred DESC LIMIT 1",current.Name,current.Name).Scan(&ts,&raw)
  if e==sql.ErrNoRows{return nil};if e!=nil{return e}
  var old Sample;if json.Unmarshal([]byte(raw),&old)!=nil{return nil}
  rx,tx,ok:=trafficDelta(old,current,current.Timestamp.Unix()-ts);if !ok{return nil}
@@ -298,10 +287,10 @@ func recordTrafficIncrementTx(ctx context.Context,txdb *sql.Tx,current Sample)er
 func ingestSample(ctx context.Context,db *sql.DB,s Sample,token,legacy string)(accepted,stored bool,err error){
  tx,e:=db.BeginTx(ctx,nil);if e!=nil{return false,false,e};defer tx.Rollback()
  if !validNodeToken(ctx,tx,s.Name,token,legacy){return false,false,nil}
- var latest int64
- e=tx.QueryRowContext(ctx,"SELECT ts FROM (SELECT ts FROM node_latest WHERE name=? UNION ALL SELECT ts FROM samples WHERE name=? AND NOT EXISTS (SELECT 1 FROM node_latest WHERE name=?)) ORDER BY ts DESC LIMIT 1",s.Name,s.Name,s.Name).Scan(&latest)
+ var latest sql.NullInt64
+ e=tx.QueryRowContext(ctx,"SELECT MAX(ts) FROM (SELECT ts FROM node_latest WHERE name=? UNION ALL SELECT ts FROM (SELECT ts FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1))",s.Name,s.Name).Scan(&latest)
  if e!=nil&&e!=sql.ErrNoRows{return true,false,e}
- if e==nil&&s.Timestamp.Unix()<=latest{return true,false,nil}
+ if e==nil&&latest.Valid&&s.Timestamp.Unix()<=latest.Int64{return true,false,nil}
  if e=recordTrafficIncrementTx(ctx,tx,s);e!=nil{return true,false,e}
  b,e:=json.Marshal(s);if e!=nil{return true,false,e}
  // History carries only the counters needed for legacy traffic queries.

@@ -5,10 +5,11 @@ import("context";"database/sql";"time";"encoding/json";"fmt")
 // First preserve the most recent legacy full payload for each node, even if
 // that node has not reported since upgrade.
 func compactHistory(ctx context.Context,db *sql.DB,now time.Time)error{
- if _,e:=db.ExecContext(ctx,`INSERT INTO node_latest(name,ts,payload) SELECT s.name,s.ts,s.payload FROM samples s WHERE (s.name,s.ts) IN (SELECT name,MAX(ts) FROM samples GROUP BY name) AND NOT EXISTS(SELECT 1 FROM node_latest l WHERE l.name=s.name) ON CONFLICT DO NOTHING`);e!=nil{return e}
+ if _,e:=db.ExecContext(ctx,`INSERT INTO node_latest(name,ts,payload) SELECT s.name,s.ts,s.payload FROM samples s WHERE (s.name,s.ts) IN (SELECT name,MAX(ts) FROM samples GROUP BY name) AND NOT EXISTS(SELECT 1 FROM node_latest l WHERE l.name=s.name AND l.ts>=s.ts) ON CONFLICT(name) DO UPDATE SET ts=excluded.ts,payload=excluded.payload WHERE excluded.ts>node_latest.ts`);e!=nil{return e}
  // 24h raw, 7d minute, 30d five-minute, 365d hourly.
  for _,v:=range []struct{from,to int64;age time.Duration}{{0,60,24*time.Hour},{60,300,7*24*time.Hour},{300,3600,30*24*time.Hour}}{
   cutoff:=now.Add(-v.age).Unix()/v.to*v.to
+  if v.from==0{cutoff=cutoff/900*900}
   for{
    n,e:=moveHistoryBatch(ctx,db,v.from,v.to,cutoff);if e!=nil{return e};if n==0{break}
    timer:=time.NewTimer(10*time.Millisecond);select{case <-ctx.Done():timer.Stop();return ctx.Err();case <-timer.C:}
@@ -18,6 +19,7 @@ func compactHistory(ctx context.Context,db *sql.DB,now time.Time)error{
  cutoff:=now.Add(-365*24*time.Hour).Unix()/3600*3600
  for{
   r,e:=db.ExecContext(ctx,"DELETE FROM history_rollup WHERE rowid IN (SELECT rowid FROM history_rollup WHERE span=3600 AND ts<? LIMIT 2000)",cutoff);if e!=nil{return e};n,e:=r.RowsAffected();if e!=nil{return e};if n==0{break}
+  timer:=time.NewTimer(10*time.Millisecond);select{case <-ctx.Done():timer.Stop();return ctx.Err();case <-timer.C:}
  }
  _,e:=db.ExecContext(ctx,"DELETE FROM legacy_history_traffic WHERE ts<?",cutoff);return e
 }
