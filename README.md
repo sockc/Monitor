@@ -118,3 +118,13 @@ RC2：Server 重启可从数据库恢复尚未首次上报的节点；已撤销�
 ### V0.9.22 升级控制面（开发阶段）
 
 新增 Server 版本对照、单次/批量升级队列（最多3台，原子提交）、专属令牌、任务领取和回执、跨操作互斥及新版本遥测确认。全局关闭，配置必须精确匹配 Server 版本，且本地升级组件必须主动声明相同目标。当前只有控制面和模拟协议测试，尚未实现节点本地升级组件和回退执行，不得启用生产升级开关。
+
+### V0.9.22 Linux Agent 独立升级组件（开发候选）
+
+新增 agent-upgrade-worker.py、monitor-agent-upgrade.service 和 timer。默认不安装、不启用。仅限标准 Linux AMD64/ARM64 systemd Agent-only 安装；检测到 Server unit（即使停用）、Server 配置/数据库、非标准 Agent unit、非 root 所有或不安全文件时拒绝。组件使用 Python 3 标准库与 curl，不给普通 Agent 增加权限。
+
+授权由本地 root 分别安装受信任的组件及 timer，创建 root:root 0700 的 /var/lib/monitor-agent-upgrade，并以 0600 配置 /etc/monitor/upgrade.json，内容仅为 {"enabled":true,"target":"正式精确版本","sha256":"该架构发布二进制的可信 SHA256"}。禁止直接使用未验证的远程配置/脚本；版本及 SHA256 必须由操作者从独立可信发布记录核对。Server 端精确版本授权仍默认关闭。正式发布前不应启用。首次部署及启用仍需本地管理员操作，不支持无授权自动安装。
+
+固定 GitHub Release URL、HTTPS 下载限时/限大小、本地 SHA256 pin、版本检查、共享维护锁、旧二进制备份及同目录原子替换。替换前落盘恢复日志；本地 systemd 进程健康与 Server 新版本遥测均通过后才提交；验证接口不写成功状态，提交之后才发送成功回执，丢失回执不重装。启动失败或遥测未验证时尝试恢复旧二进制；崩溃中断后下次执行先恢复，不重领任务。回退失败保留日志和备份，禁止继续升级。已提交但回执不明时不自动回退。取消授权不阻止已经存在的恢复日志处理；若要停 timer，请先确认没有恢复日志。禁止手工并发安装/修改 unit；同机 Server 不支持远程升级。
+
+CI 使用隔离临时文件及模拟 Agent/Server 进行失败注入，不能替代真实 systemd VPS 端到端验收。Windows、OpenWrt 暂不支持远程升级。

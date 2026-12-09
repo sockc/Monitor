@@ -218,9 +218,9 @@ class Worker:
         atomic_write(self.journal, lambda f: f.write(json.dumps(job, sort_keys=True).encode()))
 
     def finish(self, job, outcome):
-        job["phase"] = "terminal"
-        job["outcome"] = outcome
-        self.save(job)
+        terminal = dict(job, phase="terminal", outcome=outcome)
+        self.save(terminal)
+        job.update(terminal)
 
     def validate_journal(self, job):
         require(job.get("name") == self.api.name and HEX.fullmatch(job.get("id", ""))
@@ -315,14 +315,13 @@ class Worker:
             self.local.restart()
             require(self.local.wait_healthy(),"new Agent failed local health check")
             require(self.verify_telemetry(job),"fresh target telemetry not verified")
-            # Commit locally before sending any success receipt. Loss of receipt
-            # is retried without installing again or rolling back committed work.
-            self.finish(job,"succeeded")
         except (Refused,OSError,ValueError,subprocess.SubprocessError):
-            if job["phase"]=="prepared":
-                self.rollback(job)
-            else:
-                self.finish(job,"failed")
+            # Re-read the durable record after an interrupted write. Never
+            # treat an uncertain local commit as permission to reinstall.
+            return self.recover()
+        # Outside the installation exception handler: if the terminal write
+        # fails, leave recovery to the next invocation, not a false receipt.
+        self.finish(job,"succeeded")
         return self.send_terminal(job)
 
 @contextlib.contextmanager
@@ -338,20 +337,23 @@ def maintenance_lock():
 
 def main():
     require(os.geteuid()==0,"local root authorization required")
-    secure_path(CONFIG,private=True)
     secure_path(AGENT_ENV,private=True)
     secure_path(STATE,directory=True,private=True)
-    config=read_json(CONFIG)
-    require(set(config)=={"enabled","target","sha256"} and config["enabled"] is True
-            and isinstance(config["target"],str) and VERSION.fullmatch(config["target"])
-            and isinstance(config["sha256"],str) and HEX.fullmatch(config["sha256"]),"local exact release authorization required")
     with maintenance_lock():
         local=Local()
         api=API(*parse_agent_env(AGENT_ENV))
-        worker=Worker(local,api,config)
-        if worker.run_once():
-            return 0
-        return 1
+        # Revoking the local upgrade opt-in prevents NEW tasks, but does not
+        # strand a previous transaction that still needs recovery.
+        journal=STATE/"job.json"
+        if journal.exists():
+            secure_path(journal,private=True)
+            return 0 if Worker(local,api,{}).recover() else 1
+        secure_path(CONFIG,private=True)
+        config=read_json(CONFIG)
+        require(set(config)=={"enabled","target","sha256"} and config["enabled"] is True
+                and isinstance(config["target"],str) and VERSION.fullmatch(config["target"])
+                and isinstance(config["sha256"],str) and HEX.fullmatch(config["sha256"]),"local exact release authorization required")
+        return 0 if Worker(local,api,config).run_once() else 1
 
 if __name__=="__main__":
     try:

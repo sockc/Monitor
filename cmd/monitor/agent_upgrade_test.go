@@ -35,8 +35,12 @@ func TestUpgradeAtomicBatchAndReceipts(t *testing.T){
  if a,e:=u.poll(ctx,poll,hash,now+2);e!=nil||a!=nil{t.Fatal("redelivery",a,e)}
  receipt:=upgradeReceipt{"a",jobs[0].ID,worker,"succeeded"}
  if e=u.receipt(ctx,receipt,hash,now+3);e==nil{t.Fatal("false success without fresh telemetry")}
+ if e=u.verify(ctx,receipt,hash,now+3);e==nil{t.Fatal("verification without telemetry")}
  n:=s.Nodes["a"];n.AgentVersion=monitorVersion;n.LastSeen=time.Unix(now+3,0);s.Nodes["a"]=n
  wrong:=receipt;wrong.Worker=strings.Repeat("b",64);if e=u.receipt(ctx,wrong,hash,now+4);e==nil{t.Fatal("wrong worker")}
+ if e=u.verify(ctx,wrong,hash,now+4);e==nil{t.Fatal("wrong verifier")}
+ if e=u.verify(ctx,receipt,hash,now+4);e!=nil{t.Fatal(e)}
+ var state string;if e=db.QueryRow("SELECT state FROM agent_upgrade_job WHERE id=?",receipt.ID).Scan(&state);e!=nil||state!="dispatched"{t.Fatal("verification mutated task",state,e)}
  if e=u.receipt(ctx,receipt,hash,now+4);e!=nil{t.Fatal(e)}
  if e=u.receipt(ctx,receipt,hash,now+5);e!=nil{t.Fatal("duplicate receipt",e)}
  if a,e:=u.poll(ctx,upgradePoll{"b",monitorVersion,worker},digest("new"),now+6);e!=nil||a!=nil{t.Fatal("rotated credential must cancel",a,e)}

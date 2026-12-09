@@ -38,6 +38,7 @@ jobs:
           for script in scripts/monitorctl scripts/install-release.sh scripts/upgrade.sh scripts/backup.sh scripts/maintain-db.sh scripts/test-monitorctl.sh; do bash -n "$script" || exit 1; done
           bash scripts/test-monitorctl.sh
           python3 scripts/test-storage-maintenance.py
+          python3 scripts/test-agent-upgrade-worker.py
       - name: Large database backup and restore (AMD64 only)
         if: matrix.arch == 'amd64'
         run: python3 scripts/test-storage-maintenance.py --large
