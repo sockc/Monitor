@@ -12,6 +12,7 @@ import (
  "log"
  "net/http"
  "os"
+ "os/signal"
  "runtime"
  "strconv"
  "strings"
@@ -110,9 +111,9 @@ func readConfig(path string)(config,error) {
  if c.Interval==0{c.Interval=10};if c.Interval<5||c.Interval>300{return c,errors.New("interval_seconds must be 5..300")}
  return c,nil
 }
-func report(client *http.Client,c config,s sample)error {
+func report(parent context.Context,client *http.Client,c config,s sample)error {
  b,e:=json.Marshal(s);if e!=nil{return e}
- ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+ ctx,cancel:=context.WithTimeout(parent,10*time.Second);defer cancel()
  req,e:=http.NewRequestWithContext(ctx,http.MethodPost,strings.TrimRight(c.Server,"/")+"/api/v1/ingest",bytes.NewReader(b));if e!=nil{return e}
  req.Header.Set("Authorization","Bearer "+c.Token);req.Header.Set("Content-Type","application/json")
  resp,e:=client.Do(req);if e!=nil{return e};defer resp.Body.Close();io.Copy(io.Discard,io.LimitReader(resp.Body,512))
@@ -129,23 +130,25 @@ func main(){
  client:=&http.Client{Timeout:10*time.Second}
  prev:=readCPU()
  qualitySampler:=&netprobe.Sampler{}
- qualitySampler.Start(context.Background(),c.Server)
+ ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
+ qualitySampler.Start(ctx,c.Server)
  log.Printf("OpenWrt monitor agent %s started",version)
  failures:=0
- for {
+ for ctx.Err()==nil {
   s,next:=collect(c.Name,prev);prev=next
   quality:=qualitySampler.Snapshot();s.NetworkRTTMS=quality.RTTMS;s.NetworkFailurePercent=quality.FailurePercent;s.NetworkICMPLossPercent=quality.ICMPLossPercent;s.NetworkCheckedAt=quality.CheckedAt
   delay:=time.Duration(c.Interval)*time.Second
-  if e:=report(client,c,s);e!=nil{
+  if e:=report(ctx,client,c,s);e!=nil{
    failures++
    if failures==1||failures%10==0{log.Printf("report failed (%d): %v",failures,e)}
    // Backoff avoids a request storm while the router has no Internet.
    for i:=1;i<failures&&delay<120*time.Second;i++{delay*=2}
-   if delay>120*time.Second{delay=120*time.Second}
+   if delay>120*time.Second&&c.Interval<120{delay=120*time.Second}
   }else{
    if failures>0{log.Printf("connection recovered after %d failed reports",failures)}
    failures=0
   }
-  time.Sleep(delay)
+  timer:=time.NewTimer(delay)
+  select{case <-ctx.Done():timer.Stop();return;case <-timer.C:}
  }
 }

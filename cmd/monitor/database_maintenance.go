@@ -17,9 +17,17 @@ const (
 // pruneOldSamples keeps the existing 30-day retention policy but runs daily,
 // rather than issuing a DELETE every 30 seconds.
 func pruneOldSamples(ctx context.Context, db *sql.DB, now time.Time) (int64,error) {
- result,err:=db.ExecContext(ctx,"DELETE FROM samples WHERE ts < ?",now.Add(-30*24*time.Hour).Unix())
- if err!=nil{return 0,err}
- return result.RowsAffected()
+ var total int64
+ cutoff:=now.Add(-30*24*time.Hour).Unix()
+ for{
+  result,err:=db.ExecContext(ctx,"DELETE FROM samples WHERE rowid IN (SELECT rowid FROM samples WHERE ts < ? ORDER BY ts LIMIT 2000)",cutoff)
+  if err!=nil{return total,err}
+  n,err:=result.RowsAffected();if err!=nil{return total,err};total+=n
+  if n<2000{return total,nil}
+  // Yield the single database connection to ingestion between batches.
+  timer:=time.NewTimer(20*time.Millisecond)
+  select{case <-ctx.Done():timer.Stop();return total,ctx.Err();case <-timer.C:}
+ }
 }
 
 // A successful SQLite checkpoint has busy==0. Never silently delete a WAL.
@@ -51,6 +59,8 @@ func runDatabaseMaintenance(ctx context.Context,db *sql.DB,path string){
   removed,err:=pruneOldSamples(cleanCtx,db,time.Now())
   if err!=nil{if ctx.Err()==nil{log.Printf("database retention failed: %v",err)};return}
   if removed>0{log.Printf("database retention removed %d expired samples",removed)}
+  var mode int
+  if cleanCtx.Err()==nil&&db.QueryRowContext(cleanCtx,"PRAGMA auto_vacuum").Scan(&mode)==nil&&mode==2{if _,err:=db.ExecContext(cleanCtx,"PRAGMA incremental_vacuum(256)");err!=nil&&ctx.Err()==nil{log.Printf("incremental vacuum: %v",err)}}
  }
  clean()
  if n,err:=walSize(path);err==nil&&n>=walWarningBytes{

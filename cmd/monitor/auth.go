@@ -14,26 +14,33 @@ import (
  "time"
  "golang.org/x/crypto/bcrypt"
 )
-type attempt struct {failures int; blocked time.Time}
-type Auth struct {db *sql.DB; legacy string; mu sync.Mutex; tries map[string]attempt}
+type attempt struct {failures int; blocked time.Time; updated time.Time}
+type Auth struct {db *sql.DB; legacy string; mu sync.Mutex; tries map[string]attempt; lastPrune time.Time}
 func newAuth(db *sql.DB,legacy string)(*Auth,error){
  for _,q:=range []string{
   "CREATE TABLE IF NOT EXISTS admin_user (id INTEGER PRIMARY KEY CHECK (id=1),username TEXT NOT NULL,password_hash TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY,expires INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires ON admin_sessions(expires)",
  }{if _,e:=db.Exec(q);e!=nil{return nil,e}}
  return &Auth{db:db,legacy:legacy,tries:map[string]attempt{}},nil
 }
 func (a *Auth) configured()bool{var n int;return a.db.QueryRow("SELECT COUNT(*) FROM admin_user").Scan(&n)==nil&&n>0}
 func clientIP(r *http.Request)string{h,_,e:=net.SplitHostPort(r.RemoteAddr);if e!=nil{return r.RemoteAddr};return h}
-func (a *Auth) limited(ip string)bool{a.mu.Lock();defer a.mu.Unlock();v:=a.tries[ip];return time.Now().Before(v.blocked)}
-func (a *Auth) failed(ip string){a.mu.Lock();defer a.mu.Unlock();v:=a.tries[ip];v.failures++;if v.failures>=5{v.blocked=time.Now().Add(15*time.Minute);v.failures=0};a.tries[ip]=v}
+func (a *Auth) pruneAttempts(now time.Time){
+ if now.Sub(a.lastPrune)<time.Minute{return};a.lastPrune=now
+ for ip,v:=range a.tries{if !now.Before(v.blocked)&&now.Sub(v.updated)>=15*time.Minute{delete(a.tries,ip)}}
+}
+func (a *Auth) limited(ip string)bool{a.mu.Lock();defer a.mu.Unlock();now:=time.Now();a.pruneAttempts(now);v:=a.tries[ip];return now.Before(v.blocked)}
+func (a *Auth) failed(ip string){a.mu.Lock();defer a.mu.Unlock();now:=time.Now();a.pruneAttempts(now);v:=a.tries[ip];if now.Sub(v.updated)>=15*time.Minute&&!now.Before(v.blocked){v=attempt{}};v.updated=now;v.failures++;if v.failures>=5{v.blocked=now.Add(15*time.Minute);v.failures=0};a.tries[ip]=v}
 func (a *Auth) clear(ip string){a.mu.Lock();delete(a.tries,ip);a.mu.Unlock()}
 func randomSecret()(string,error){b:=make([]byte,32);_,e:=rand.Read(b);return hex.EncodeToString(b),e}
 func digest(s string)string{h:=sha256.Sum256([]byte(s));return hex.EncodeToString(h[:])}
 func secure(r *http.Request)bool{return r.TLS!=nil || r.Header.Get("X-Forwarded-Proto")=="https"}
 func (a *Auth) issue(w http.ResponseWriter,r *http.Request)error{
  secret,e:=randomSecret();if e!=nil{return e}
- _,e=a.db.Exec("INSERT INTO admin_sessions(token_hash,expires) VALUES(?,?)",digest(secret),time.Now().Add(7*24*time.Hour).Unix());if e!=nil{return e}
+ now:=time.Now()
+ if _,e=a.db.Exec("DELETE FROM admin_sessions WHERE expires<=?",now.Unix());e!=nil{return e}
+ _,e=a.db.Exec("INSERT INTO admin_sessions(token_hash,expires) VALUES(?,?)",digest(secret),now.Add(7*24*time.Hour).Unix());if e!=nil{return e}
  http.SetCookie(w,&http.Cookie{Name:"monitor_session",Value:secret,Path:"/",HttpOnly:true,Secure:secure(r),SameSite:http.SameSiteStrictMode,MaxAge:604800})
  return nil
 }
@@ -94,7 +101,8 @@ func (a *Auth) routes(mux *http.ServeMux){
   newPass:=r.FormValue("new");if len(newPass)<12||len(newPass)>72||bcrypt.CompareHashAndPassword([]byte(current),[]byte(r.FormValue("old")))!=nil{http.Error(w,"旧密码错误或新密码长度无效",400);return}
   hash,e:=bcrypt.GenerateFromPassword([]byte(newPass),bcrypt.DefaultCost);if e!=nil{http.Error(w,"hash error",500);return}
   tx,e:=a.db.Begin();if e!=nil{http.Error(w,"db error",500);return};defer tx.Rollback()
-  if _,e=tx.Exec("UPDATE admin_user SET password_hash=? WHERE id=1",string(hash));e!=nil{http.Error(w,"db error",500);return}
+  result,e:=tx.Exec("UPDATE admin_user SET password_hash=? WHERE id=1 AND password_hash=?",string(hash),current);if e!=nil{http.Error(w,"db error",500);return}
+  if n,e:=result.RowsAffected();e!=nil||n!=1{http.Error(w,"password changed; retry",409);return}
   if _,e=tx.Exec("DELETE FROM admin_sessions");e!=nil{http.Error(w,"db error",500);return}
   if e=tx.Commit();e!=nil{http.Error(w,"db error",500);return}
   http.SetCookie(w,&http.Cookie{Name:"monitor_session",Path:"/",MaxAge:-1,HttpOnly:true,Secure:secure(r),SameSite:http.SameSiteStrictMode})

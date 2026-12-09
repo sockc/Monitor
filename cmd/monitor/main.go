@@ -36,7 +36,7 @@ func validIPFamily(raw string,family int)bool{
  return false
 }
 
-const monitorVersion="v0.9.18.2"
+const monitorVersion="v0.9.19"
 type Sample struct {
  Name string `json:"name"`
  Hostname string `json:"hostname"`
@@ -78,7 +78,7 @@ type Sample struct {
  Timestamp time.Time `json:"timestamp"`
 }
 type Node struct { Sample; LastSeen time.Time `json:"last_seen"`; RxSpeed float64 `json:"rx_speed"`; TxSpeed float64 `json:"tx_speed"`;DiskReadSpeed float64 `json:"disk_read_speed"`;DiskWriteSpeed float64 `json:"disk_write_speed"` }
-type Store struct { sync.RWMutex; Nodes map[string]Node `json:"nodes"`; file string; db *sql.DB }
+type Store struct { sync.RWMutex; Nodes map[string]Node `json:"nodes"`; file string; db *sql.DB; periodCache periodSummaryCache }
 func (s *Store) save() error {
  s.RLock(); b,e:=json.MarshalIndent(s.Nodes,"","  ");s.RUnlock();if e!=nil{return e}
  if e=os.MkdirAll(filepath.Dir(s.file),0700);e!=nil{return e}
@@ -132,7 +132,7 @@ func main(){
  if e:=alertSchema(db);e!=nil{log.Fatal(e)}
  if removed,e:=purgeRevokedAlerts(context.Background(),db);e!=nil{log.Fatalf("cleanup revoked-node alerts: %v",e)}else if removed>0{log.Printf("cleaned %d legacy alerts from deleted nodes",removed)}
  if b,e:=os.ReadFile(*file);e==nil{if e=json.Unmarshal(b,&s.Nodes);e!=nil{log.Printf("invalid data file: %v",e)}}
- if e:=restoreNodes(s);e!=nil{log.Printf("restore nodes: %v",e)}
+ if e:=restoreNodes(s);e!=nil{log.Fatalf("restore nodes: %v",e)}
  auth,err:=newAuth(db,admin);if err!=nil{log.Fatal(err)}
  mux:=http.NewServeMux()
  mux.Handle("/static/",staticHandler())
@@ -145,17 +145,14 @@ func main(){
   var sample Sample
   if e:=json.NewDecoder(r.Body).Decode(&sample);e!=nil{http.Error(w,"invalid JSON",400);return}
   if len(sample.Name)<1||len(sample.Name)>100||sample.CPU<0||sample.CPU>100||sample.Memory<0||sample.Memory>100||sample.Disk<0||sample.Disk>100||sample.CPUCores<0||sample.CPUCores>4096||sample.MemoryUsed>sample.MemoryTotal||sample.DiskUsed>sample.DiskTotal||sample.SwapUsed>sample.SwapTotal||(sample.TemperatureC!=nil&&(*sample.TemperatureC<=0||*sample.TemperatureC>125))||len(sample.WANInterface)>32||len(sample.WAN6Interface)>32||(sample.NetworkRTTMS!=nil&&(*sample.NetworkRTTMS<0||*sample.NetworkRTTMS>5000))||(sample.NetworkFailurePercent!=nil&&(*sample.NetworkFailurePercent<0||*sample.NetworkFailurePercent>100))||(sample.NetworkICMPLossPercent!=nil&&(*sample.NetworkICMPLossPercent<0||*sample.NetworkICMPLossPercent>100))||len(sample.CPUModel)>256||len(sample.AgentVersion)>32||len([]rune(sample.AutoLocation))>140||len(sample.PublicIP)>45||len(sample.CountryCode)>2||len(sample.PublicIPv4)>15||len(sample.PublicIPv6)>45||(sample.PublicIPv4!=""&&!validIPFamily(sample.PublicIPv4,4))||(sample.PublicIPv6!=""&&!validIPFamily(sample.PublicIPv6,6)){http.Error(w,"invalid sample",400);return}
+  // Keep deletion/rebinding and publication of the committed sample ordered.
+  s.Lock();defer s.Unlock()
   sample.Timestamp=time.Now().UTC()
-  if !validNodeToken(r.Context(),s.db,sample.Name,strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "),key){http.Error(w,"unauthorized",401);return}
-  // Only store IP geolocation supplied by the authenticated Agent. A
-  // Cloudflare/Nginx reverse proxy would otherwise appear as the node.
-  if sample.PublicIP!=""&&sample.AutoLocation!=""&&validPublicIP(sample.PublicIP){
-   if _,e:=s.db.ExecContext(r.Context(),"INSERT INTO node_geo(name,public_ip,auto_location,country_code,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET public_ip=excluded.public_ip,auto_location=excluded.auto_location,country_code=excluded.country_code,updated_at=excluded.updated_at WHERE public_ip<>excluded.public_ip OR auto_location<>excluded.auto_location OR country_code<>excluded.country_code",sample.Name,sample.PublicIP,sample.AutoLocation,sample.CountryCode,sample.Timestamp.Unix());e!=nil{log.Printf("geo save: %v",e)}
-  }
-
-  if e:=recordTrafficIncrement(s.db,sample);e!=nil{log.Printf("traffic: %v",e)}
-  if e:=recordSample(s.db,sample);e!=nil{log.Printf("db: %v",e);http.Error(w,"db write failed",500);return}
-  s.Lock();previous,exists:=s.Nodes[sample.Name];node:=Node{Sample:sample,LastSeen:sample.Timestamp};if exists {dt:=sample.Timestamp.Sub(previous.LastSeen).Seconds();if dt>0&&dt<120&&sample.Uptime>=previous.Uptime&&sample.WANInterface==previous.WANInterface {if sample.RxBytes>=previous.RxBytes{node.RxSpeed=float64(sample.RxBytes-previous.RxBytes)/dt};if sample.TxBytes>=previous.TxBytes{node.TxSpeed=float64(sample.TxBytes-previous.TxBytes)/dt};if sample.DiskReadBytes>=previous.DiskReadBytes{node.DiskReadSpeed=float64(sample.DiskReadBytes-previous.DiskReadBytes)/dt};if sample.DiskWriteBytes>=previous.DiskWriteBytes{node.DiskWriteSpeed=float64(sample.DiskWriteBytes-previous.DiskWriteBytes)/dt}}};s.Nodes[sample.Name]=node;s.Unlock()
+  accepted,stored,e:=ingestSample(r.Context(),s.db,sample,strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "),key)
+  if e!=nil{log.Printf("ingest: %v",e);http.Error(w,"db write failed",500);return}
+  if !accepted{http.Error(w,"unauthorized",401);return}
+  if !stored{w.WriteHeader(204);return}
+  previous,exists:=s.Nodes[sample.Name];node:=Node{Sample:sample,LastSeen:sample.Timestamp};if exists {dt:=sample.Timestamp.Sub(previous.LastSeen).Seconds();if dt>0&&dt<120&&sample.Uptime>=previous.Uptime&&sample.WANInterface==previous.WANInterface&&sample.WAN6Interface==previous.WAN6Interface {if rx,tx,ok:=trafficDelta(previous.Sample,sample,sample.Timestamp.Unix()-previous.LastSeen.Unix());ok{node.RxSpeed=float64(rx)/dt;node.TxSpeed=float64(tx)/dt};if sample.DiskReadBytes>=previous.DiskReadBytes{node.DiskReadSpeed=float64(sample.DiskReadBytes-previous.DiskReadBytes)/dt};if sample.DiskWriteBytes>=previous.DiskWriteBytes{node.DiskWriteSpeed=float64(sample.DiskWriteBytes-previous.DiskWriteBytes)/dt}}};s.Nodes[sample.Name]=node
   w.WriteHeader(204)
  })
  authorized:=auth.require
@@ -166,9 +163,10 @@ func main(){
   if !sameOrigin(r){http.Error(w,"origin",403);return}
   // Allocate immutable, cryptographically random IDs server-side.
   // A node's human-facing name is separate metadata and can be changed safely.
+  s.Lock();defer s.Unlock()
   name,secret,e:=createRandomNodeCredential(r.Context(),s.db)
   if e!=nil{log.Printf("create node credential: %v",e);http.Error(w,"create node failed",500);return}
-  s.Lock();s.Nodes[name]=Node{Sample:Sample{Name:name}};s.Unlock()
+  s.Nodes[name]=Node{Sample:Sample{Name:name}}
   w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store")
   json.NewEncoder(w).Encode(map[string]string{"name":name,"token":secret})
  })
@@ -179,7 +177,7 @@ func main(){
   r.Body=http.MaxBytesReader(w,r.Body,2048);defer r.Body.Close()
   var request struct{Name string `json:"name"`}
   if json.NewDecoder(r.Body).Decode(&request)!=nil||!validNodeName(request.Name){http.Error(w,"invalid node",400);return}
-  s.RLock();_,exists:=s.Nodes[request.Name];s.RUnlock()
+  s.Lock();defer s.Unlock();_,exists:=s.Nodes[request.Name]
   if !exists{http.Error(w,"unknown node",404);return}
   token,e:=rotateNodeCredential(r.Context(),s.db,request.Name)
   if e!=nil{log.Printf("rotate node credential: %v",e);http.Error(w,"rebind failed",500);return}
@@ -211,7 +209,7 @@ func main(){
  case "revoke":
    if e:=revokeNode(r.Context(),s.db,x.Name);e!=nil{http.Error(w,e.Error(),500);return};delete(s.Nodes,x.Name)
  default:http.Error(w,"invalid action",400);return
- };w.WriteHeader(204)
+ };s.periodCache.invalidate();w.WriteHeader(204)
  })
  mux.HandleFunc("/api/v1/node-metadata",func(w http.ResponseWriter,r *http.Request){
  if !authorized(w,r){return}
@@ -240,7 +238,7 @@ func main(){
  }
  if in.SortOrder!=nil&&(*in.SortOrder<0||*in.SortOrder>9999){http.Error(w,"sort order must be 0..9999",400);return}
  if (in.QuotaGB==nil)!=(in.ExpiresOn==nil){http.Error(w,"quota and expiry must be supplied together",400);return}
- s.RLock();_,found:=s.Nodes[in.Name];s.RUnlock();if !found{http.Error(w,"unknown node",404);return}
+ s.Lock();defer s.Unlock();_,found:=s.Nodes[in.Name];if !found{http.Error(w,"unknown node",404);return}
  tx,e:=s.db.BeginTx(r.Context(),nil);if e!=nil{http.Error(w,"database error",500);return};defer tx.Rollback()
  if _,e=tx.ExecContext(r.Context(),"INSERT INTO node_metadata(name,display_name,group_name,location,notes) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET display_name=excluded.display_name,group_name=excluded.group_name,location=excluded.location,notes=excluded.notes",in.Name,in.DisplayName,in.Group,in.Location,in.Notes);e!=nil{http.Error(w,"database error",500);return}
  if in.SortOrder!=nil{if _,e=tx.ExecContext(r.Context(),"UPDATE node_metadata SET sort_order=? WHERE name=?",*in.SortOrder,in.Name);e!=nil{http.Error(w,"database error",500);return}}
@@ -259,6 +257,7 @@ func main(){
   if e!=nil{http.Error(w,"database error",500);return}
  }
  if e=tx.Commit();e!=nil{http.Error(w,"database error",500);return}
+ s.periodCache.invalidate()
  w.WriteHeader(http.StatusNoContent)
  })
  mux.HandleFunc("/api/v1/node-limits",func(w http.ResponseWriter,r *http.Request){
@@ -271,13 +270,14 @@ func main(){
   r.Body=http.MaxBytesReader(w,r.Body,4096);defer r.Body.Close()
   var v NodeLimits
   if json.NewDecoder(r.Body).Decode(&v)!=nil||!validNodeLimits(v){http.Error(w,"invalid timezone, quota or expiry",400);return}
-  s.RLock();_,ok:=s.Nodes[v.Name];s.RUnlock();if !ok{http.Error(w,"unknown node",404);return}
+  s.Lock();defer s.Unlock();_,ok:=s.Nodes[v.Name];if !ok{http.Error(w,"unknown node",404);return}
   if e:=setNodeLimits(r.Context(),s.db,v);e!=nil{http.Error(w,"database error",500);return}
+  s.periodCache.invalidate()
   w.WriteHeader(http.StatusNoContent)
  })
  mux.HandleFunc("/api/v1/traffic-summary",func(w http.ResponseWriter,r *http.Request){
  if !authorized(w,r){return}
- sums,e:=periodTraffic(r.Context(),s.db);if e!=nil{http.Error(w,"database error",500);return}
+ sums,e:=s.periodCache.get(r.Context(),s.db);if e!=nil{http.Error(w,"database error",500);return}
  w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");json.NewEncoder(w).Encode(sums)
  })
  mux.HandleFunc("/api/v1/traffic",func(w http.ResponseWriter,r *http.Request){
@@ -302,16 +302,17 @@ func main(){
   r.Body=http.MaxBytesReader(w,r.Body,65536);defer r.Body.Close()
   var in struct{Action string `json:"action"`;Name string `json:"name"`;Favorite *bool `json:"favorite"`;Names []string `json:"names"`}
   if json.NewDecoder(r.Body).Decode(&in)!=nil{http.Error(w,"invalid input",400);return}
+  s.Lock();defer s.Unlock()
   switch in.Action {
   case "favorite":
    if !validNodeName(in.Name)||in.Favorite==nil{http.Error(w,"invalid favorite",400);return}
-   s.RLock();_,exists:=s.Nodes[in.Name];s.RUnlock()
+   _,exists:=s.Nodes[in.Name]
    if !exists{http.Error(w,"node not found",404);return}
    value:=0;if *in.Favorite{value=1}
    if _,e:=s.db.ExecContext(r.Context(),"INSERT INTO node_favorites(name,favorite) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET favorite=excluded.favorite",in.Name,value);e!=nil{http.Error(w,"database error",500);return}
   case "reorder":
    // Every currently monitored node must be included exactly once.
-   s.RLock();roster:=make(map[string]bool,len(s.Nodes));for name:=range s.Nodes{roster[name]=true};s.RUnlock()
+   roster:=make(map[string]bool,len(s.Nodes));for name:=range s.Nodes{roster[name]=true}
    if len(in.Names)!=len(roster)||len(in.Names)>9999{http.Error(w,"invalid node order",400);return}
    seen:=map[string]bool{}
    for _,name:=range in.Names{if !validNodeName(name)||!roster[name]||seen[name]{http.Error(w,"invalid or duplicate node",400);return};seen[name]=true}
@@ -331,7 +332,7 @@ func main(){
   favorites:=map[string]bool{};favRows,e:=s.db.QueryContext(r.Context(),"SELECT name FROM node_favorites WHERE favorite=1");if e!=nil{http.Error(w,"database error",500);return};for favRows.Next(){var name string;if favRows.Scan(&name)==nil{favorites[name]=true}};if e=favRows.Err();e!=nil{favRows.Close();http.Error(w,"database error",500);return};favRows.Close()
   profiles,e:=readNodeProfiles(r.Context(),s.db);if e!=nil{http.Error(w,"database error",500);return}
   s.RLock();out:=make([]map[string]any,0,len(s.Nodes))
-  for _,n:=range s.Nodes{p,exists:=profiles[n.Name];if !exists{p=defaultNodeProfile()};country:=p.CountryCode;if country==""{country=geo[n.Name][2]};out=append(out,map[string]any{"profile":p,"country_code":country,"name":n.Name,"display_name":meta[n.Name][0],"sort_order":sortOrders[n.Name],"favorite":favorites[n.Name],"group":meta[n.Name][1],"location":func()string{if meta[n.Name][2]!=""{return meta[n.Name][2]};return geo[n.Name][1]}(),"manual_location":meta[n.Name][2],"auto_location":geo[n.Name][1],"public_ip":geo[n.Name][0],"public_ipv4":n.PublicIPv4,"public_ipv6":n.PublicIPv6,"location_source":func()string{if meta[n.Name][2]!=""{return "manual"};if geo[n.Name][1]!=""{return "ip"};return "unknown"}(),"notes":meta[n.Name][3],"hostname":n.Hostname,"os":n.OS,"arch":n.Arch,"cpu":n.CPU,"cpu_cores":n.CPUCores,"cpu_model":n.CPUModel,"agent_version":n.AgentVersion,"load1":n.Load1,"load5":n.Load5,"load15":n.Load15,"swap_total":n.SwapTotal,"swap_used":n.SwapUsed,"disk_read_speed":n.DiskReadSpeed,"disk_write_speed":n.DiskWriteSpeed,"memory_total":n.MemoryTotal,"memory_used":n.MemoryUsed,"disk_total":n.DiskTotal,"disk_used":n.DiskUsed,"memory":n.Memory,"disk":n.Disk,"rx_bytes":n.RxBytes,"tx_bytes":n.TxBytes,"uptime":n.Uptime,"rx_speed":n.RxSpeed,"tx_speed":n.TxSpeed,"boot_time":bootTimeFromSample(n.Sample),"last_seen":n.LastSeen,"online":time.Since(n.LastSeen)<30*time.Second})};s.RUnlock()
+  for _,n:=range s.Nodes{p,exists:=profiles[n.Name];if !exists{p=defaultNodeProfile()};country:=p.CountryCode;if country==""{country=geo[n.Name][2]};out=append(out,map[string]any{"profile":p,"country_code":country,"name":n.Name,"display_name":meta[n.Name][0],"sort_order":sortOrders[n.Name],"favorite":favorites[n.Name],"group":meta[n.Name][1],"location":func()string{if meta[n.Name][2]!=""{return meta[n.Name][2]};return geo[n.Name][1]}(),"manual_location":meta[n.Name][2],"auto_location":geo[n.Name][1],"public_ip":geo[n.Name][0],"public_ipv4":n.PublicIPv4,"public_ipv6":n.PublicIPv6,"location_source":func()string{if meta[n.Name][2]!=""{return "manual"};if geo[n.Name][1]!=""{return "ip"};return "unknown"}(),"notes":meta[n.Name][3],"hostname":n.Hostname,"os":n.OS,"arch":n.Arch,"cpu":n.CPU,"cpu_cores":n.CPUCores,"cpu_model":n.CPUModel,"agent_version":n.AgentVersion,"load1":n.Load1,"load5":n.Load5,"load15":n.Load15,"swap_total":n.SwapTotal,"swap_used":n.SwapUsed,"disk_read_speed":n.DiskReadSpeed,"disk_write_speed":n.DiskWriteSpeed,"memory_total":n.MemoryTotal,"memory_used":n.MemoryUsed,"disk_total":n.DiskTotal,"disk_used":n.DiskUsed,"memory":n.Memory,"disk":n.Disk,"rx_bytes":n.RxBytes,"tx_bytes":n.TxBytes,"uptime":n.Uptime,"rx_speed":n.RxSpeed,"tx_speed":n.TxSpeed,"boot_time":bootTimeFromSample(n.Sample),"network_rtt_ms":n.NetworkRTTMS,"network_failure_percent":n.NetworkFailurePercent,"network_icmp_loss_percent":n.NetworkICMPLossPercent,"network_checked_at":n.NetworkCheckedAt,"temperature_c":n.TemperatureC,"wan_interface":n.WANInterface,"wan6_interface":n.WAN6Interface,"overlay_free":n.OverlayFree,"last_seen":n.LastSeen,"online":time.Since(n.LastSeen)<30*time.Second})};s.RUnlock()
   w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");json.NewEncoder(w).Encode(out)
  })
  mux.HandleFunc("/",func(w http.ResponseWriter,r *http.Request){
@@ -343,12 +344,14 @@ func main(){
  })
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
  defer stop()
- go startAlertLoop(s)
+ var background sync.WaitGroup
+ background.Add(3)
+ go func(){defer background.Done();startAlertLoop(ctx,s)}()
  // Keep the legacy snapshot interval without rerunning retention every 30s.
- go func(){t:=time.NewTicker(30*time.Second);defer t.Stop();for {
+ go func(){defer background.Done();t:=time.NewTicker(30*time.Second);defer t.Stop();for {
   select {case <-ctx.Done():return;case <-t.C:if e:=s.save();e!=nil{log.Printf("save: %v",e)}}
  }}()
- go runDatabaseMaintenance(ctx,s.db,*dbpath)
+ go func(){defer background.Done();runDatabaseMaintenance(ctx,s.db,*dbpath)}()
  log.Printf("Monitor %s server listening on %s (%s)",runtime.Version(),*listen,*file)
  srv:=&http.Server{Addr:*listen,Handler:mux,ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second}
  shutdownDone:=make(chan struct{})
@@ -356,13 +359,15 @@ func main(){
   <-ctx.Done()
   shutdownCtx,cancel:=context.WithTimeout(context.Background(),20*time.Second)
   defer cancel()
-  if err:=srv.Shutdown(shutdownCtx);err!=nil{log.Printf("http shutdown: %v",err)}
+  if err:=srv.Shutdown(shutdownCtx);err!=nil{log.Printf("http shutdown: %v",err);_ = srv.Close()}
   close(shutdownDone)
  }()
  serveErr:=srv.ListenAndServe()
  if serveErr!=nil&&!errors.Is(serveErr,http.ErrServerClosed){log.Printf("server: %v",serveErr)}
  stop()
  <-shutdownDone
+ background.Wait()
+ if e:=s.save();e!=nil{log.Printf("final snapshot: %v",e)}
  if serveErr!=nil&&!errors.Is(serveErr,http.ErrServerClosed){os.Exit(1)}
 }
 var dashboard=template.Must(template.New("dash").Parse(dashboardHTML))

@@ -43,3 +43,28 @@ func TestMeasureSuccess(t *testing.T){
  got:=Measure(context.Background(),l.Addr().String(),3,(&net.Dialer{}).DialContext)
  if got.RTTMS==nil||got.FailurePercent==nil||*got.FailurePercent!=0{t.Fatalf("%+v",got)}
 }
+
+func TestMeasureCancelledBeforeStart(t *testing.T) {
+ ctx,cancel:=context.WithCancel(context.Background());cancel()
+ got:=Measure(ctx,"localhost:443",3,func(context.Context,string,string)(net.Conn,error){
+  t.Fatal("cancelled probe dialed");return nil,nil
+ })
+ if got.FailurePercent!=nil||got.CheckedAt!=0{t.Fatalf("cancelled probe returned data: %+v",got)}
+}
+func TestMeasureCancelledAfterCompletedAttempt(t *testing.T) {
+ ctx,cancel:=context.WithCancel(context.Background());defer cancel()
+ calls:=0
+ got:=Measure(ctx,"localhost:443",3,func(context.Context,string,string)(net.Conn,error){
+  calls++;if calls==2{cancel()};return nil,errors.New("refused")
+ })
+ if calls!=2||got.FailurePercent==nil||*got.FailurePercent!=100||got.RTTMS!=nil{t.Fatalf("unexpected cancelled result: %+v calls=%d",got,calls)}
+}
+func TestMeasureCancelledAfterSuccess(t *testing.T) {
+ ctx,cancel:=context.WithCancel(context.Background());defer cancel()
+ calls:=0
+ got:=Measure(ctx,"localhost:443",3,func(context.Context,string,string)(net.Conn,error){
+  calls++;if calls==2{cancel();return nil,context.Canceled}
+  a,b:=net.Pipe();b.Close();return a,nil
+ })
+ if calls!=2||got.FailurePercent==nil||*got.FailurePercent!=0||got.RTTMS==nil{t.Fatalf("unexpected cancelled result: %+v calls=%d",got,calls)}
+}

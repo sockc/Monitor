@@ -1,12 +1,12 @@
 #!/bin/sh
 # Manage the lightweight Monitor Agent on OpenWrt aarch64.
 set -eu
-ACTION="$1"
+ACTION="${1:-}"
 APP=/usr/bin/monitor-openwrt-agent
 INIT=/etc/init.d/monitor-agent
 CFG=/etc/monitor-agent.json
 BIN=monitor-openwrt-linux-arm64
-VERSION=v0.9.18.1
+VERSION="${MONITOR_VERSION:-v0.9.19}"
 case "$ACTION" in
  status)
   if [ -x "$APP" ]; then printf 'Version: '; "$APP" -version; else echo 'Not installed'; fi
@@ -25,7 +25,7 @@ esac
 [ -f "$CFG" ] && [ -x "$INIT" ] && [ -x "$APP" ] || { echo "Install Agent first" >&2; exit 1; }
 TMP="$(mktemp -d /tmp/monitor-upgrade.XXXXXX)"
 STAGE=/usr/bin/.monitor-agent-next.$
-finish(){ rm -f "$STAGE" "$TMP/new" "$TMP/SHA256SUMS" "$TMP/previous"; rmdir "$TMP" 2>/dev/null || true; }
+finish(){ rm -f "$STAGE" "$TMP/new" "$TMP/SHA256SUMS" "$TMP/previous" "$TMP/$BIN"; rmdir "$TMP" 2>/dev/null || true; }
 trap finish EXIT
 URL="https://github.com/sockc/Monitor/releases/download/$VERSION"
 download(){
@@ -46,12 +46,13 @@ cp "$TMP/new" "$STAGE"
 chmod 755 "$STAGE"
 "$INIT" stop
 mv -f "$STAGE" "$APP"
-"$INIT" start
+START_OK=true
+"$INIT" start || START_OK=false
 sleep 3
-if pidof monitor-openwrt-agent >/dev/null 2>&1; then echo "Upgrade successful";exit 0;fi
+if [ "$START_OK" = true ] && pidof monitor-openwrt-agent >/dev/null 2>&1; then echo "Upgrade successful";exit 0;fi
 echo "Agent failed to start, restoring previous binary" >&2
 "$INIT" stop || true
 cp "$TMP/previous" "$APP"
 chmod 755 "$APP"
-"$INIT" start || true
+"$INIT" start || { echo "Previous binary restored but service restart failed" >&2;exit 1; }
 exit 1

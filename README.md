@@ -59,3 +59,15 @@ Server 继续使用 SQLite WAL。连接开启自动检查点（256 页），成�
 
 **不要手动删除 SQLite 的 -wal 或 -shm 文件。** 先保证磁盘有空间并进行可信备份。
 升级管理器后可运行 `sudo monitorctl db-maintain`，它会执行经过 quick_check 的 SQLite 在线备份，短暂停止 Server，确认没有其他进程占用数据库后通过原生 `PRAGMA wal_checkpoint(TRUNCATE)` 截断 WAL，最后尝试重新启动服务。
+
+## V0.9.19 稳定性优化
+
+- Server 原子提交样本、流量及地理信息；同节点同一秒重复上报只保留首条，删除或撤销节点后拒绝旧令牌。既有配额汇总不重算。
+- Linux Agent 默认只统计 IPv4 默认路由网卡（最低 metric），无 IPv4 默认路由时使用 IPv6 默认路由。多出口或 VPN 环境可在 `/etc/monitor/agent.env` 中设置 `MONITOR_NETWORK_INTERFACE=eth0`（按实际接口名称调整），重启 Agent 生效。首次切换统计网卡只建立新基线，避免流量突增。Windows 仍使用系统聚合计数，OpenWrt 仍以 netifd WAN 为准。
+- 30 天样本按 2000 条分批清理；既有数据库不做自动 VACUUM 或结构重建，SQLite 可复用释放页。新建空库启用增量回收。历史流量按有效相邻样本增量由 SQLite 聚合，长时间断线、重启、接口切换及异常尖峰不计入估算；历史原始数据和已存流量总额不改写。
+- 月/日流量汇总共享 8 秒缓存，节点删除及额度变更立即失效；浏览器后台暂停轮询，返回页面立即刷新。
+- Linux/Windows Agent 断线退避后自动恢复，正常间隔不变；Webhook 禁止私有地址、重定向和代理绕过。升级失败恢复旧二进制。
+
+升级建议：先备份并升级 Server，再逐台升级 Agent。多网卡、VPN、OpenWrt、Windows 实际计数口径不同，升级后请检查首个新基线和随后数次上报。旧 Agent 仍兼容原有接口。
+
+RC2：Server 重启可从数据库恢复尚未首次上报的节点；已撤销节点不再出现在流量汇总中（历史仍保留）。同机 Server/Agent 升级共享回滚边界。OpenWrt 已安装旧版管理器时，应先从 V0.9.19 release 下载并校验新的 `monitor-openwrt-agentctl`，再执行 `upgrade`，保留 `/etc/monitor-agent.json`。
