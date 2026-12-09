@@ -666,7 +666,7 @@ $('nodes').addEventListener('click',e=>{
  const card=e.target.closest('[data-node]');if(card){hideNodeInfo();openNode(card.dataset.node)}
 });
 $('nodes').addEventListener('keydown',e=>{
- if(e.target.closest('.node-info-trigger')||e.target.closest('[data-fav-node]')||e.target.closest('[data-group-header]'))return;
+ if(e.target.closest('.node-info-trigger')||e.target.closest('[data-fav-node]'))return;
  if(e.key==='Enter'||e.key===' '){const card=e.target.closest('[data-node]');if(card){e.preventDefault();hideNodeInfo();openNode(card.dataset.node)}}
 });
 $('nodes').addEventListener('pointerover',e=>{
