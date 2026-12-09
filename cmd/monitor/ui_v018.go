@@ -19,6 +19,16 @@ const uiV018CSS = `#view-detail .network-quality-panel{min-width:0}
  #view-overview .dashboard-toolbar{margin-bottom:8px!important}
  #view-overview .server-grid[data-layout=compact] .glass-node .router-meta{margin-top:4px!important}
 }
+#view-overview .glass-node.node-warning .state-text{color:#bc771a;font-weight:700}
+#view-overview .glass-node.node-pending .state-text{color:var(--node-muted)}
+#view-overview .glass-node.node-warning .status-dot{background:#e6a13d}
+@media(max-width:779px){
+ #view-overview .glass-node .card-identity{min-width:0}
+ #view-overview .glass-node .identity-text{min-width:0;overflow:hidden}
+ #view-overview .glass-node .identity-text strong,#view-overview .glass-node .identity-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #view-overview .glass-node .five-metric{min-width:0}
+ #view-overview .glass-node .five-metric strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+}
 @media(max-width:350px){
  #view-detail .network-quality-kpis>div{padding:8px 4px!important}
  #view-detail .network-quality-kpis strong{font-size:13px!important}
