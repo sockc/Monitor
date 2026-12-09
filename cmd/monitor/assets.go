@@ -677,7 +677,7 @@ async function refreshStorage(){
  const sel=$('storage-node'),old=sel.value;sel.replaceChildren(...cachedNodes.map(n=>new Option(n.display_name||n.name,n.name)));if(cachedNodes.some(n=>n.name===old))sel.value=old;
  try{const r=await fetch('/api/v1/storage',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const s=await r.json();
  $('storage-status').textContent=s.low?'警告：Server 磁盘空间不足':'存储状态 · '+new Date().toLocaleTimeString();
- $('storage-values').innerHTML=[['数据库',formatBytes(s.db_bytes)],['WAL',formatBytes(s.wal_bytes)],['SHM',formatBytes(s.shm_bytes)],['库内可复用空间',formatBytes(s.free_page_bytes)],['磁盘剩余',s.disk_known?formatBytes(s.disk_free)+' / '+formatBytes(s.disk_total):'未知'],['空间回收',s.auto_vacuum===2?'增量回收':'旧库，需离线压缩'],['备份文件',s.backup_bytes==null?'权限隔离，请在 Server 查看':formatBytes(s.backup_bytes)],['归档告警数量',s.archived_alerts]].map(x=>detailRow(x[0],x[1])).join('');
+ $('storage-values').innerHTML=[['数据库',formatBytes(s.db_bytes)],['WAL',formatBytes(s.wal_bytes)],['SHM',formatBytes(s.shm_bytes)],['库内可复用空间',formatBytes(s.free_page_bytes)],['磁盘剩余',s.disk_known?formatBytes(s.disk_free)+' / '+formatBytes(s.disk_total):'未知'],['空间回收',s.auto_vacuum===2?'增量回收':'旧库，需离线压缩'],['备份文件',s.backup_bytes==null?'尚无状态，请在 Server 查看':formatBytes(s.backup_bytes)+(s.backup_updated?' · '+s.backup_count+' 份 · '+new Date(s.backup_updated*1000).toLocaleString():'')],['归档告警数量',s.archived_alerts]].map(x=>detailRow(x[0],x[1])).join('');
  }catch(e){$('storage-status').textContent='存储状态查询失败：'+e.message}finally{storageBusy=false}
 }
 async function loadDailyStorage(older){
