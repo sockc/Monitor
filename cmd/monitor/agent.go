@@ -64,6 +64,7 @@ func runAgentContext(parent context.Context,server,name,token string,interval ti
   resp,e:=client.Do(req);if e!=nil{if parent.Err()==nil{log.Printf("report: %v",e)};return false};defer resp.Body.Close();io.Copy(io.Discard,io.LimitReader(resp.Body,1024))
   if resp.StatusCode!=204{log.Printf("server rejected sample: HTTP %d",resp.StatusCode);return false};return true
  }
+ if agentRestartOptIn(){go runAgentOperations(parent,server,name,token)}
  log.Printf("agent %s started",name)
  failures:=0
  for parent.Err()==nil{

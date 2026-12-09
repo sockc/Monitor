@@ -19,20 +19,27 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
  try{
  for(const [label,width,height] of [['desktop',1440,900],['mobile',390,844],['narrow',320,700]]){
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:label==='desktop'?1:2,isMobile:label!=='desktop',hasTouch:label!=='desktop'});
-  const errors=[];const requests=[];let policy={global:{...policyDefault},nodes:{}};page.on('pageerror',e=>errors.push(String(e)));
+  const errors=[];const requests=[];let policy={global:{...policyDefault},nodes:{}};let management={global:{...settings},policies:{},audit:[]};let limits={};let webBackups=[];const cyclePeriods=JSON.parse(JSON.stringify(periods));page.on('pageerror',e=>errors.push(String(e)));
   await page.route('http://monitor.test/**',async route=>{
    const url=new URL(route.request().url()),p=url.pathname;
    if(p.startsWith('/api/v1/')){
     requests.push(p+url.search);let data;
+    if(p.endsWith('/web-backups')&&route.request().method()==='POST'){const v=route.request().postDataJSON();if(v.action==='create'){const item={id:'web-20261210-010203-aabbccddeeff0011',created:now,bytes:1048576,sha256:'a'.repeat(64)};webBackups.push(item);return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(item)})}if(v.action==='verify')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(webBackups[0])});if(v.action==='delete'){webBackups=webBackups.filter(x=>x.id!==v.id);return route.fulfill({status:204})}return route.fulfill({status:400})}
+    if(p.endsWith('/node-limits')&&route.request().method()==='POST'){const v=route.request().postDataJSON();limits[v.name]=v;Object.assign(cyclePeriods[v.name],{reset_day:v.reset_day,cycle_rx:84000000000,cycle_tx:6000000000,cycle_has_samples:true,cycle_start:Date.UTC(2026,10,15)/1000,cycle_end:Date.UTC(2026,11,15)/1000});return route.fulfill({status:204})}
+    if(p.endsWith('/management-policy')&&route.request().method()==='POST'){const v=route.request().postDataJSON();management.policies[v.name]=v;management.audit.unshift({at:now,node:v.name,action:'alert_policy_saved'});return route.fulfill({status:204})}
     if(p.endsWith('/storage-policy')&&route.request().method()==='POST'){const v=route.request().postDataJSON();if(v.name){if(v.inherit)delete policy.nodes[v.name];else policy.nodes[v.name]={mode:v.mode,days:v.days}}else policy.global={mode:v.mode,days:v.days,db_limit_mb:v.db_limit_mb,backup_limit_mb:v.backup_limit_mb};return route.fulfill({status:204})}
     if(p.endsWith('/nodes'))data=nodes;
-    else if(p.endsWith('/traffic-summary'))data=periods;
-    else if(p.endsWith('/node-limits'))data={};
+    else if(p.endsWith('/traffic-summary'))data=cyclePeriods;
+    else if(p.endsWith('/node-limits'))data=limits;
     else if(p.endsWith('/alerts'))data={settings,events:[{node:'n-offline',kind:'offline',start:now-600,end:0}]};
     else if(p.endsWith('/history'))data=points;
     else if(p.endsWith('/traffic'))data=traffic;
     else if(p.endsWith('/uptime'))data=[{hours:24,percent:100,observed_minutes:1440,expected_minutes:1440}];
     else if(p.endsWith('/storage-policy'))data=policy;
+    else if(p.endsWith('/web-backups'))data={enabled:true,entries:webBackups,used_bytes:webBackups.reduce((n,x)=>n+x.bytes,0),limit_bytes:268435456,limit_count:3};
+    else if(p.endsWith('/management-policy'))data=management;
+    else if(p.endsWith('/agent-operations'))data={available:{},operations:[]};
+    else if(p.endsWith('/agent-upgrades'))data={reference:'v0.9.22',enabled:false,nodes:nodes.map(n=>({name:n.name,version:'v0.9.21.1',platform:n.os+' '+n.arch,status:'older',eligible:false})),jobs:[]};
     else if(p.endsWith('/storage-tables'))data=[{name:'samples',bytes:87000000},{name:'history_rollup',bytes:15000000}];
     else if(p.endsWith('/traffic-daily'))data=[{day:'2026-12-09',rx:1000,tx:2000}];
     else if(p.endsWith('/storage'))data=storage;
@@ -97,7 +104,12 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   assert.match(await page.locator('#history-point').innerText(),/最高/);
   await checkOverflow('statistics');await page.screenshot({path:path.join(out,label+'-statistics.png'),fullPage:true});
   await click('[data-view="alerts"]');await page.locator('.event-item').first().waitFor();await checkOverflow('alerts');
-  await click('[data-view="settings"]');await click('[data-settings-tab="storage"]');
+  await click('[data-view="settings"]');await click('[data-settings-tab="nodes"]');await page.locator('#node-cost-summary .storage-kpi').first().waitFor();assert.equal(await page.locator('.row-group').count(),0);assert.match(await page.locator('#node-cost-summary').innerText(),/80.00 USD/);await checkOverflow('node management');
+  await click('[data-settings-tab="limits"]');await page.locator('#limit-name').selectOption('n-online');assert.equal(await page.locator('#limit-reset-day').inputValue(),'1');await page.locator('#limit-reset-day').fill('15');await click('#node-limits-form button[type="submit"]');await page.waitForFunction(()=>document.getElementById('limit-status').textContent==='已保存');assert.equal(limits['n-online'].reset_day,15);await page.waitForFunction(()=>document.getElementById('limit-reset-day').value==='15');await checkOverflow('billing cycle');
+  await click('[data-view="overview"]');await page.waitForFunction(()=>document.getElementById('overview-month').textContent==='144 GB');await page.locator('#nodes [data-node="n-online"] .identity-text').click();await page.waitForFunction(()=>document.getElementById('detail-network-info').textContent.includes('本期套餐流量'));assert.match(await page.locator('#detail-network-info').innerText(),/每月 15 日/);await checkOverflow('cycle detail');
+  await click('[data-view="settings"]');await click('[data-settings-tab="management"]');await page.waitForFunction(()=>!document.getElementById('management-save').disabled);await page.locator('#management-node').selectOption('n-router');await page.locator('#management-override').check();await page.locator('#management-cpu').fill('75');await page.locator('#management-save').click();await page.waitForFunction(()=>document.getElementById('management-status').textContent.includes('已保存'));assert.equal(management.policies['n-router'].cpu_threshold,75);
+  await page.waitForFunction(()=>document.getElementById('agent-op-availability').textContent.includes('不可用'));assert.equal(await page.locator('#agent-op-restart').isDisabled(),true);await page.waitForFunction(()=>document.getElementById('upgrade-summary').textContent.includes('旧版 4'));assert.equal(await page.locator('#upgrade-roster input:disabled').count(),4);assert.equal(await page.locator('#upgrade-submit').isDisabled(),true);await checkOverflow('node policy');await page.screenshot({path:path.join(out,label+'-node-policy.png'),fullPage:true});
+  await page.locator('#management-node').selectOption('n-online');assert.equal(await page.locator('#management-override').isChecked(),false);await click('[data-settings-tab="storage"]');
   await page.waitForFunction(()=>document.querySelectorAll('#storage-kpis .storage-kpi').length===4&&!document.getElementById('storage-policy-save').disabled);
   await click('[data-storage-mode="full"]');assert.equal(await page.locator('#storage-days').inputValue(),'365');
   await click('#storage-policy-save');await page.waitForFunction(()=>document.getElementById('storage-policy-status').textContent.includes('已保存')&&!document.getElementById('storage-policy-save').disabled);
@@ -107,6 +119,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await page.locator('#storage-policy-node').selectOption('n-router');
   await click('[data-storage-mode="minimal"]');await click('#storage-policy-save');await page.waitForFunction(()=>document.getElementById('storage-policy-save').disabled===false);
   assert.equal(policy.nodes['n-router'].mode,'minimal');
+  await page.waitForFunction(()=>!document.getElementById('web-backup-create').disabled);page.once('dialog',d=>d.accept());await click('#web-backup-create');await page.waitForFunction(()=>document.querySelectorAll('.web-backup-row').length===1);assert.equal(webBackups.length,1);await click('.web-backup-row button:first-child');await page.waitForFunction(()=>document.getElementById('web-backup-status').textContent.includes('完整性校验通过'));await checkOverflow('backup list');page.once('dialog',d=>d.accept());await click('.web-backup-row button:last-child');await page.waitForFunction(()=>document.querySelectorAll('.web-backup-row').length===0);assert.equal(webBackups.length,0);
   await click('#storage-table-refresh');await page.locator('.storage-table-row').first().waitFor();
   await click('#storage-daily');await page.locator('.daily-traffic-row').first().waitFor();
   await checkOverflow('storage');await page.screenshot({path:path.join(out,label+'-storage.png'),fullPage:true});

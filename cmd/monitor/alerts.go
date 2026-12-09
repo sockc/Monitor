@@ -66,7 +66,12 @@ func getAlertSettings(db *sql.DB)AlertSettings{
  if db.QueryRow("SELECT config FROM alert_settings WHERE id=1").Scan(&raw)==nil{json.Unmarshal([]byte(raw),&cfg)}
  return cfg
 }
-func writeAlertSettings(db *sql.DB,c AlertSettings)error{raw,e:=json.Marshal(c);if e!=nil{return e};_,e=db.Exec("INSERT INTO alert_settings(id,config) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config",string(raw));return e}
+func writeAlertSettings(db *sql.DB,c AlertSettings)error{
+ raw,e:=json.Marshal(c);if e!=nil{return e};ctx:=context.Background()
+ tx,e:=db.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback()
+ if _,e=tx.ExecContext(ctx,"INSERT INTO alert_settings(id,config) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config",string(raw));e!=nil{return e}
+ if e=appendManagementAuditTx(ctx,tx,"global","global_alert_settings_saved",time.Now());e!=nil{return e};return tx.Commit()
+}
 func readAlerts(ctx context.Context,db *sql.DB)(AlertResponse,error){
  out:=AlertResponse{Settings:getAlertSettings(db),Events:[]AlertEvent{}}
  rows,e:=db.QueryContext(ctx,"SELECT a.id,a.node,a.kind,a.start,a.end FROM alert_events a WHERE NOT EXISTS (SELECT 1 FROM agent_tokens t WHERE t.name=a.node AND t.hash='REVOKED') ORDER BY CASE WHEN a.end=0 THEN 0 ELSE 1 END,a.id DESC LIMIT 100");if e!=nil{return out,e};defer rows.Close()
@@ -133,8 +138,10 @@ func expirationKind(expires,zone string,now time.Time)string{
  return ""
 }
 func quotaKind(p PeriodTraffic)string{
- if p.QuotaGB<=0||!p.HasSamples{return ""}
- quota:=p.QuotaGB*1000000000;used:=float64(p.MonthRX)+float64(p.MonthTX)
+ has:=p.HasSamples;used:=float64(p.MonthRX)+float64(p.MonthTX)
+ if p.ResetDay>1{has=p.CycleHasSamples;used=float64(p.CycleRX)+float64(p.CycleTX)}
+ if p.QuotaGB<=0||!has{return ""}
+ quota:=p.QuotaGB*1000000000
  switch{case used>=quota:return "quota_100";case used>=quota*0.9:return "quota_90";case used>=quota*0.8:return "quota_80";default:return ""}
 }
 
@@ -143,7 +150,8 @@ func startAlertLoop(ctx context.Context,s *Store){
  ticker:=time.NewTicker(10*time.Second);defer ticker.Stop()
  for {
   select{case <-ctx.Done():return;case <-ticker.C:}
-  cfg:=getAlertSettings(s.db)
+  global:=getAlertSettings(s.db)
+  policies,err:=readManagementPolicies(ctx,s.db);if err!=nil{log.Print("node alert policy read failed");continue}
   s.RLock();nodes:=make([]Node,0,len(s.Nodes));for _,n:=range s.Nodes{nodes=append(nodes,n)};s.RUnlock()
   live:=make(map[string]bool,len(nodes));for _,n:=range nodes{live[n.Name]=true}
   for id:=range states{node,_,_:=strings.Cut(id,"|");if !live[node]{delete(states,id)}}
@@ -151,6 +159,7 @@ func startAlertLoop(ctx context.Context,s *Store){
   summaries,e:=s.periodCache.get(ctx,s.db);if e!=nil{continue}
   for _,n:=range nodes{
    if n.LastSeen.IsZero(){continue}
+   policy:=policies[n.Name];cfg:=policy.effective(global)
    tests:=[]struct{kind string;bad bool;duration time.Duration}{
     {"offline",now.Sub(n.LastSeen)>=time.Duration(cfg.OfflineSeconds)*time.Second,0},
     {"cpu",n.CPU>=cfg.CPUThreshold&&now.Sub(n.LastSeen)<30*time.Second,time.Duration(cfg.DurationSeconds)*time.Second},
@@ -166,6 +175,7 @@ func startAlertLoop(ctx context.Context,s *Store){
    }
    for _,t:=range tests{
     id:=n.Name+"|"+t.kind;st,seen:=states[id]
+    if policy.paused(t.kind,now){st.since=time.Time{};if seen{states[id]=st};continue}
     if !seen{var count int;_ = s.db.QueryRow("SELECT COUNT(*) FROM alert_events WHERE node=? AND kind=? AND end=0",n.Name,t.kind).Scan(&count);st.active=count>0}
     if t.bad{
      if st.since.IsZero(){st.since=now}

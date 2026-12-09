@@ -72,4 +72,21 @@ body>header #nav-search-toggle[aria-expanded=true]{color:var(--m-accent)!importa
  #view-overview .server-grid[data-layout=cards] .dashboard-node.glass-node{padding:12px!important}
 }
 @media(min-width:540px) and (max-width:779px){#view-overview .server-grid[data-layout=compact]{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+#view-settings .node-editor-head,#view-settings .node-edit-row{grid-template-columns:minmax(145px,1.25fr) minmax(120px,1fr) minmax(110px,1fr) minmax(58px,.45fr) minmax(180px,1.35fr)}
+#view-settings #node-cost-summary{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))!important}
+#node-cost-summary .field-hint{grid-column:1/-1}
+#view-settings #management-form input[type=checkbox]{width:16px;height:16px;accent-color:var(--m-accent)}
+@media(max-width:1380px){#view-settings .node-edit-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){#view-settings .node-edit-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){#view-settings .node-edit-row{grid-template-columns:1fr}}
+#upgrade-roster .upgrade-node-row{display:flex;align-items:center;gap:8px;min-width:0;padding:8px;border:1px solid var(--m-line);border-radius:8px}
+#upgrade-roster .upgrade-node-row input{flex:0 0 16px;width:16px;height:16px;accent-color:var(--m-accent)}
+#upgrade-roster .upgrade-node-row span{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+#upgrade-roster .upgrade-node-row small{color:var(--m-muted)}
+#view-settings #upgrade-roster{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))!important}
+.web-backup-list{display:grid;gap:8px;margin-top:10px}
+.web-backup-row{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--m-line);border-radius:8px;padding:8px;min-width:0;flex-wrap:wrap}
+.web-backup-row>div:first-child{min-width:0;flex:1 1 180px;display:grid;gap:4px;overflow-wrap:anywhere}
+.web-backup-digest{font-family:monospace;font-size:10px;color:var(--m-muted);overflow-wrap:anywhere}
+.web-backup-actions{display:flex;gap:5px;flex-wrap:wrap}
 `

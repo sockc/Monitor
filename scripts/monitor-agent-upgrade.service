@@ -1,0 +1,16 @@
+[Unit]
+Description=Monitor explicitly authorized Agent-only upgrade worker
+After=network-online.target monitor-agent.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 -I /usr/local/lib/monitor/agent-upgrade-worker.py
+TimeoutStartSec=9min
+UMask=0077
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/usr/local/bin /var/lib/monitor-agent-upgrade /run/lock

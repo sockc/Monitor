@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll for locally authorized Monitor Agent upgrades
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=30s
+AccuracySec=5s
+Unit=monitor-agent-upgrade.service
+
+[Install]
+WantedBy=timers.target
