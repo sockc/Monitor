@@ -96,7 +96,7 @@ func(u *upgradeService) poll(ctx context.Context,p upgradePoll,hash string,now i
  e:=u.s.db.QueryRowContext(ctx,"SELECT id,node,target,state,created,deadline,updated,credential_hash FROM agent_upgrade_job WHERE node=? AND state IN ('queued','dispatched')",p.Name).Scan(&a.ID,&a.Node,&a.Target,&a.State,&a.Created,&a.Deadline,&a.Updated,&taskHash)
  if e==sql.ErrNoRows{return nil,nil};if e!=nil{return nil,e}
  next:=activeOpState(a.State,a.Deadline,now)
- if taskHash!=hash||a.Target!=p.Target{next="cancelled"}else if a.State=="queued"&&next=="queued"{cmp,valid:=compareReleaseVersion(n.AgentVersion,p.Target);if !valid||cmp>=0{next="cancelled"}else{next="dispatched"}}
+ if taskHash!=hash||a.Target!=p.Target{if a.State=="queued"{next="cancelled"}else{next="unknown"}}else if a.State=="queued"&&next=="queued"{cmp,valid:=compareReleaseVersion(n.AgentVersion,p.Target);if !valid||cmp>=0{next="cancelled"}else{next="dispatched"}}
  if next==a.State{return nil,nil}
  worker:="";if next=="dispatched"{worker=p.Worker}
  if _,e=u.s.db.ExecContext(ctx,"UPDATE agent_upgrade_job SET state=?,worker=?,updated=? WHERE id=? AND state=?",next,worker,now,a.ID,a.State);e!=nil{return nil,e}

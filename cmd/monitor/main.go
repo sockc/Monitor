@@ -211,6 +211,7 @@ func main(){
  if !authorized(w,r){return};if r.Method!="POST"{http.Error(w,"method",405);return};if !sameOrigin(r){http.Error(w,"origin",403);return}
  r.Body=http.MaxBytesReader(w,r.Body,4096);var x struct{Action string `json:"action"`;Name string `json:"name"`;NewName string `json:"new_name"`};if json.NewDecoder(r.Body).Decode(&x)!=nil||!validNodeName(x.Name){http.Error(w,"invalid input",400);return}
  s.Lock();defer s.Unlock();
+ if _,exists:=s.Nodes[x.Name];!exists{http.Error(w,"unknown node",404);return}
  switch x.Action {
  case "delete":
    if e:=removeNode(r.Context(),s.db,x.Name);e!=nil{http.Error(w,e.Error(),500);return};delete(s.Nodes,x.Name);delete(s.resources.pending,x.Name);delete(s.resources.latest,x.Name);delete(s.resources.policies.Nodes,x.Name)
@@ -264,6 +265,7 @@ func main(){
   _,e=tx.ExecContext(r.Context(),"INSERT INTO node_limits(name,timezone,quota_gb,expires_on) VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET quota_gb=excluded.quota_gb,expires_on=excluded.expires_on",in.Name,zone,*in.QuotaGB,*in.ExpiresOn)
   if e!=nil{http.Error(w,"database error",500);return}
  }
+ if e=appendManagementAuditTx(r.Context(),tx,in.Name,"node_metadata_saved",time.Now());e!=nil{http.Error(w,"audit unavailable",503);return}
  if e=tx.Commit();e!=nil{http.Error(w,"database error",500);return}
  s.periodCache.invalidate()
  w.WriteHeader(http.StatusNoContent)
@@ -366,6 +368,7 @@ func main(){
    for i,name:=range in.Names{
     if _,e=tx.ExecContext(r.Context(),"INSERT INTO node_metadata(name,sort_order) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET sort_order=excluded.sort_order",name,i+1);e!=nil{http.Error(w,"database error",500);return}
    }
+   if e=appendManagementAuditTx(r.Context(),tx,"all-nodes","node_order_saved",time.Now());e!=nil{http.Error(w,"audit unavailable",503);return}
    if e=tx.Commit();e!=nil{http.Error(w,"database error",500);return}
   default:http.Error(w,"invalid action",400);return
   }

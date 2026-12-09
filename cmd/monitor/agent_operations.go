@@ -48,7 +48,7 @@ func (o *agentOps) poll(ctx context.Context,p operationPoll,hash string,now int6
  e:=o.s.db.QueryRowContext(ctx,"SELECT id,node,action,state,created,deadline,updated,instance,credential_hash FROM agent_operation WHERE node=? AND state IN ('queued','dispatched')",p.Name).Scan(&a.ID,&a.Node,&a.Action,&a.State,&a.Created,&a.Deadline,&a.Updated,&instance,&taskHash)
  if e==sql.ErrNoRows{return nil,nil};if e!=nil{return nil,e}
  next:=activeOpState(a.State,a.Deadline,now)
- if taskHash!=hash{next="cancelled"}else if next==a.State{
+ if taskHash!=hash{if a.State=="queued"{next="cancelled"}else{next="unknown"}}else if next==a.State{
   switch a.State{case "queued":if instance==p.Instance{next="dispatched"}else{next="cancelled"}
   case "dispatched":if instance!=p.Instance{next="reconnected"}}
  }
@@ -69,7 +69,7 @@ func (o *agentOps) create(ctx context.Context,name string,now int64)(AgentOperat
  tx,e:=o.s.db.BeginTx(ctx,nil);if e!=nil{return a,e};defer tx.Rollback()
  // Expire stale tasks, then enforce a single active operation and a cooldown.
  if _,e=tx.ExecContext(ctx,"UPDATE agent_operation SET state=CASE WHEN state='queued' THEN 'expired' ELSE 'unknown' END,updated=? WHERE state IN ('queued','dispatched') AND deadline<=?",now,now);e!=nil{return a,e}
- if _,e=tx.ExecContext(ctx,"UPDATE agent_operation SET state='cancelled',updated=? WHERE node=? AND state IN ('queued','dispatched') AND credential_hash<>?",now,name,hash);e!=nil{return a,e}
+ if _,e=tx.ExecContext(ctx,"UPDATE agent_operation SET state=CASE WHEN state='queued' THEN 'cancelled' ELSE 'unknown' END,updated=? WHERE node=? AND state IN ('queued','dispatched') AND credential_hash<>?",now,name,hash);e!=nil{return a,e}
  var n int
  if e=tx.QueryRowContext(ctx,"SELECT COUNT(*) FROM agent_operation WHERE node=? AND (state IN ('queued','dispatched') OR created>?)",name,now-180).Scan(&n);e!=nil{return a,e};if n>0{return a,errOpConflict}
  a=AgentOperation{ID:id,Node:name,Action:"restart",State:"queued",Created:now,Deadline:now+120,Updated:now}

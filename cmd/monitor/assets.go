@@ -36,10 +36,10 @@ function updateHistoryPickerLabel(){const select=$('history-name');const o=selec
 function renderHistoryPicker(){
  const search=$('history-node-query').value.trim().toLowerCase();
  const root=$('history-node-options');root.replaceChildren();
- for(const n of cachedNodes.filter(n=>!search||[n.name,n.display_name,n.hostname,n.group,n.location].some(x=>String(x||'').toLowerCase().includes(search)))){
+ for(const n of cachedNodes.filter(n=>!search||[n.name,n.display_name,n.hostname,n.location].some(x=>String(x||'').toLowerCase().includes(search)))){
   const button=document.createElement('button');button.type='button';button.className='node-picker-item';
   const name=document.createElement('strong');name.textContent=n.display_name||n.hostname||n.name;
-  const sub=document.createElement('small');sub.textContent=[n.group,n.location].filter(Boolean).join(' · ')||'节点';
+  const sub=document.createElement('small');sub.textContent=n.location||'节点';
   button.append(name,sub);button.setAttribute('aria-pressed',String(n.name===$('history-name').value));
   button.addEventListener('click',()=>{$('history-name').value=n.name;updateHistoryPickerLabel();$('history-name').dispatchEvent(new Event('change',{bubbles:true}));$('history-node-dialog').close()});root.append(button)
  }
@@ -160,7 +160,7 @@ function renderNodeEditorRows(nodes,force=false){
  editorSignature=signature;
  if(!nodes.length){area.innerHTML='<p class="field-hint">暂无节点，请点击右上角「添加节点」自动生成。</p>';return}
  area.innerHTML=nodes.map(n=>{
-  const id=esc(n.name),label=esc(n.display_name||n.name),group=esc(n.group||''),loc=esc(n.manual_location||'');
+  const id=esc(n.name),label=esc(n.display_name||n.name),loc=esc(n.manual_location||'');
   return '<div class="node-edit-row" data-edit-node="'+id+'">'+
    '<div class="edit-node-identity"><span class="order-move-controls"><button type="button" class="node-drag-handle" draggable="true" title="拖动调整服务器顺序" aria-label="拖动 '+label+' 排序">⠿</button><button type="button" data-node-action="up" class="node-move" title="上移" aria-label="将 '+label+' 上移">↑</button><button type="button" data-node-action="down" class="node-move" title="下移" aria-label="将 '+label+' 下移">↓</button></span><span class="edit-node-state '+(n.online?'on':'off')+'"></span><span class="edit-node-label"><strong>'+label+'</strong><small title="固定节点 ID">ID: '+id+'</small><small>'+esc([n.os,n.arch,n.agent_version].filter(Boolean).join(' · ')||'等待 Agent 上报')+'</small></span></div>'+
    '<label><span class="node-edit-mobile-label">首页名称</span><input class="row-display" maxlength="60" placeholder="首页显示名称" aria-label="'+id+' 的首页名称" value="'+esc(n.display_name||'')+'"></label>'+
@@ -640,7 +640,7 @@ async function loadUptime(name){
 function openNode(name){selectedNode=name;switchDetailTab('performance');switchView('detail');updateDetail();window.scrollTo(0,0)}
 function detailRow(label,value){return '<div><span class="muted">'+esc(label)+'</span><br><strong>'+esc(value)+'</strong></div>'}
 function updateDetail(){if(!selectedNode)return;const n=cachedNodes.find(x=>x.name===selectedNode);if(!n){$('detail-title').textContent='节点不存在';$('detail-status').textContent='此节点可能已删除';return}
-$('detail-title').textContent=n.display_name||n.name;$('detail-subtitle').textContent=(n.group||'未分组')+' · '+n.name;
+$('detail-title').textContent=n.display_name||n.name;$('detail-subtitle').textContent=[n.location,n.name].filter(Boolean).join(' · ');
 $('detail-status').dataset.state=n.online?'online':(!n.last_seen||Date.parse(n.last_seen)<=0?'pending':'offline');$('detail-status').textContent=n.online?'● 在线 · 监控数据实时更新':(!n.last_seen||Date.parse(n.last_seen)<=0?'◌ 等待首次上报':'● 离线 · 最后上报 '+new Date(n.last_seen).toLocaleString());
 const fresh=n.online&&n.network_checked_at&&Date.now()/1000-n.network_checked_at<180;
 $('network-rtt').textContent=fresh&&n.network_rtt_ms!=null?Number(n.network_rtt_ms).toFixed(1)+' ms':'—';
@@ -886,7 +886,7 @@ $('upgrade-submit').addEventListener('click',async()=>{
 setInterval(()=>{if(!document.hidden&&!$('view-settings').hidden&&!$('settings-management').hidden)loadUpgradeInventory()},30000);
 
 
-const managementAuditLabels={alert_policy_saved:'保存节点策略',web_backup_create_requested:'请求创建备份',web_backup_created:'备份已创建',web_backup_verify_requested:'请求校验备份',web_backup_verified:'备份校验通过',web_backup_download_requested:'请求下载备份',web_backup_download_authorized:'备份下载已授权',web_backup_delete_requested:'请求删除网页备份',web_backup_deleted:'网页备份已删除'};
+const managementAuditLabels={node_created:'新增节点',node_credential_rotated:'轮换节点令牌',node_revoked:'撤销节点',node_deleted:'删除节点',node_identity_renamed:'变更节点身份',node_limits_saved:'保存流量与到期',node_metadata_saved:'保存节点资料',node_order_saved:'保存节点顺序',admin_password_changed:'修改管理员密码',global_alert_settings_saved:'保存全局告警',alert_policy_saved:'保存节点策略',web_backup_create_requested:'请求创建备份',web_backup_created:'备份已创建',web_backup_verify_requested:'请求校验备份',web_backup_verified:'备份校验通过',web_backup_download_requested:'请求下载备份',web_backup_download_authorized:'备份下载已授权',web_backup_delete_requested:'请求删除网页备份',web_backup_deleted:'网页备份已删除'};
 let webBackupData=null,webBackupBusy=false;
 function renderWebBackups(){
  const d=webBackupData,root=$('web-backup-list');root.replaceChildren();

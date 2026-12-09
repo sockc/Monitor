@@ -104,6 +104,7 @@ func (a *Auth) routes(mux *http.ServeMux){
   result,e:=tx.Exec("UPDATE admin_user SET password_hash=? WHERE id=1 AND password_hash=?",string(hash),current);if e!=nil{http.Error(w,"db error",500);return}
   if n,e:=result.RowsAffected();e!=nil||n!=1{http.Error(w,"password changed; retry",409);return}
   if _,e=tx.Exec("DELETE FROM admin_sessions");e!=nil{http.Error(w,"db error",500);return}
+  if e=appendManagementAuditTx(r.Context(),tx,"administrator","admin_password_changed",time.Now());e!=nil{http.Error(w,"audit unavailable",503);return}
   if e=tx.Commit();e!=nil{http.Error(w,"db error",500);return}
   http.SetCookie(w,&http.Cookie{Name:"monitor_session",Path:"/",MaxAge:-1,HttpOnly:true,Secure:secure(r),SameSite:http.SameSiteStrictMode})
   http.Redirect(w,r,"/login",303)

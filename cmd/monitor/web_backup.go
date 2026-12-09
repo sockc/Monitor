@@ -165,9 +165,13 @@ func(b *webBackups) remove(id string)error{
 }
 func appendManagementAudit(ctx context.Context,db *sql.DB,subject,action string)error{
  tx,e:=db.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback();now:=time.Now()
- if _,e=tx.ExecContext(ctx,"INSERT INTO management_audit(at,node,action) VALUES(?,?,?)",now.Unix(),subject,action);e!=nil{return e}
- if _,e=tx.ExecContext(ctx,"DELETE FROM management_audit WHERE id NOT IN (SELECT id FROM management_audit ORDER BY id DESC LIMIT 1000) OR at<?",now.Add(-180*24*time.Hour).Unix());e!=nil{return e}
+ if e=appendManagementAuditTx(ctx,tx,subject,action,now);e!=nil{return e}
  return tx.Commit()
+}
+func appendManagementAuditTx(ctx context.Context,tx *sql.Tx,subject,action string,now time.Time)error{
+ if _,e:=tx.ExecContext(ctx,"INSERT INTO management_audit(at,node,action) VALUES(?,?,?)",now.Unix(),subject,action);e!=nil{return e}
+ _,e:=tx.ExecContext(ctx,"DELETE FROM management_audit WHERE id NOT IN (SELECT id FROM management_audit ORDER BY id DESC LIMIT 1000) OR at<?",now.Add(-180*24*time.Hour).Unix())
+ return e
 }
 func registerWebBackups(mux *http.ServeMux,db *sql.DB,path string,authorized func(http.ResponseWriter,*http.Request)bool){
  b:=newWebBackups(db,path,os.Getenv("MONITOR_WEB_BACKUP_ENABLED")=="1")

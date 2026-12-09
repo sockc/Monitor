@@ -193,14 +193,22 @@ func queryTraffic(ctx context.Context,db *sql.DB,name string,hours int)(TrafficS
 }
 
 func sameOrigin(r *http.Request)bool{origin:=r.Header.Get("Origin");return origin==""||origin=="https://"+r.Host||origin=="http://"+r.Host}
+// Queued operations can be cancelled; an already dispatched task may still
+// be executing on a node. Mark it unknown rather than claim cancellation.
+func cancelNodeOperations(ctx context.Context,tx *sql.Tx,name string,now time.Time)error{
+ for _,q:=range []string{"UPDATE agent_operation SET state=CASE WHEN state='queued' THEN 'cancelled' ELSE 'unknown' END,updated=? WHERE node=? AND state IN ('queued','dispatched')","UPDATE agent_upgrade_job SET state=CASE WHEN state='queued' THEN 'cancelled' ELSE 'unknown' END,updated=? WHERE node=? AND state IN ('queued','dispatched')"}{
+  if _,e:=tx.ExecContext(ctx,q,now.Unix(),name);e!=nil{return e}
+ };return nil
+}
 func revokeNode(ctx context.Context,db *sql.DB,name string)error{
  // Retain the existing sample history for a revoked identity, but remove
  // all its alert records in the same transaction as its authentication tombstone.
  tx,err:=db.BeginTx(ctx,nil);if err!=nil{return err};defer tx.Rollback()
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash",name,"REVOKED");err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM alert_events WHERE node=?",name);err!=nil{return err}
- if _,err=tx.ExecContext(ctx,"UPDATE agent_operation SET state='cancelled',updated=? WHERE node=? AND state IN ('queued','dispatched')",time.Now().Unix(),name);err!=nil{return err}
- if _,err=tx.ExecContext(ctx,"UPDATE agent_upgrade_job SET state='cancelled',updated=? WHERE node=? AND state IN ('queued','dispatched')",time.Now().Unix(),name);err!=nil{return err}
+ now:=time.Now()
+ if err=cancelNodeOperations(ctx,tx,name,now);err!=nil{return err}
+ if err=appendManagementAuditTx(ctx,tx,name,"node_revoked",now);err!=nil{return err}
  return tx.Commit()
 }
 func removeNode(ctx context.Context,db *sql.DB,name string)error{
@@ -226,8 +234,9 @@ func removeNode(ctx context.Context,db *sql.DB,name string)error{
  // A deleted node must never leave active or recovered alarms behind.
  if _,err=tx.ExecContext(ctx,"DELETE FROM alert_events WHERE node=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash",name,"REVOKED");err!=nil{return err}
- if _,err=tx.ExecContext(ctx,"UPDATE agent_operation SET state='cancelled',updated=? WHERE node=? AND state IN ('queued','dispatched')",time.Now().Unix(),name);err!=nil{return err}
- if _,err=tx.ExecContext(ctx,"UPDATE agent_upgrade_job SET state='cancelled',updated=? WHERE node=? AND state IN ('queued','dispatched')",time.Now().Unix(),name);err!=nil{return err}
+ now:=time.Now()
+ if err=cancelNodeOperations(ctx,tx,name,now);err!=nil{return err}
+ if err=appendManagementAuditTx(ctx,tx,name,"node_deleted",now);err!=nil{return err}
  return tx.Commit()
 }
 func renameNode(ctx context.Context,db *sql.DB,old,new string)error{
@@ -255,6 +264,8 @@ func renameNode(ctx context.Context,db *sql.DB,old,new string)error{
  if _,err=tx.ExecContext(ctx,"UPDATE node_alert_policy SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash",old,"REVOKED");err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?)",new,"REVOKED");err!=nil{return err}
+ now:=time.Now();if err=cancelNodeOperations(ctx,tx,old,now);err!=nil{return err}
+ if err=appendManagementAuditTx(ctx,tx,old,"node_identity_renamed",now);err!=nil{return err}
  return tx.Commit()
 }
 
@@ -276,8 +287,11 @@ func validNodeLimits(v NodeLimits)bool{
  return true
 }
 func setNodeLimits(ctx context.Context,db *sql.DB,v NodeLimits)error{
- _,e:=db.ExecContext(ctx,"INSERT INTO node_limits(name,timezone,quota_gb,expires_on,reset_day) VALUES(?,?,?,?,CASE WHEN ?=0 THEN 1 ELSE ? END) ON CONFLICT(name) DO UPDATE SET timezone=excluded.timezone,quota_gb=excluded.quota_gb,expires_on=excluded.expires_on,reset_day=CASE WHEN ?=0 THEN node_limits.reset_day ELSE excluded.reset_day END",v.Name,v.Timezone,v.QuotaGB,v.ExpiresOn,v.ResetDay,v.ResetDay,v.ResetDay)
- return e
+ tx,e:=db.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback()
+ _,e=tx.ExecContext(ctx,"INSERT INTO node_limits(name,timezone,quota_gb,expires_on,reset_day) VALUES(?,?,?,?,CASE WHEN ?=0 THEN 1 ELSE ? END) ON CONFLICT(name) DO UPDATE SET timezone=excluded.timezone,quota_gb=excluded.quota_gb,expires_on=excluded.expires_on,reset_day=CASE WHEN ?=0 THEN node_limits.reset_day ELSE excluded.reset_day END",v.Name,v.Timezone,v.QuotaGB,v.ExpiresOn,v.ResetDay,v.ResetDay,v.ResetDay)
+ if e!=nil{return e}
+ if e=appendManagementAuditTx(ctx,tx,v.Name,"node_limits_saved",time.Now());e!=nil{return e}
+ return tx.Commit()
 }
 func readNodeLimits(ctx context.Context,db *sql.DB)(map[string]NodeLimits,error){
  rows,e:=db.QueryContext(ctx,"SELECT name,timezone,quota_gb,expires_on,reset_day FROM node_limits WHERE name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED')");if e!=nil{return nil,e};defer rows.Close()

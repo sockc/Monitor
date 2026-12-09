@@ -54,8 +54,7 @@ func saveManagementPolicy(ctx context.Context,db *sql.DB,p ManagementPolicy,now 
  raw,e:=json.Marshal(p);if e!=nil{return e}
  if !p.Override&&p.MaintenanceUntil==0{_,e=tx.ExecContext(ctx,"DELETE FROM node_alert_policy WHERE name=?",p.Name)}else{_,e=tx.ExecContext(ctx,"INSERT INTO node_alert_policy(name,config,maintenance_until) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET config=excluded.config,maintenance_until=excluded.maintenance_until",p.Name,string(raw),p.MaintenanceUntil)}
  if e!=nil{return e}
- if _,e=tx.ExecContext(ctx,"INSERT INTO management_audit(at,node,action) VALUES(?,?,?)",now.Unix(),p.Name,"alert_policy_saved");e!=nil{return e}
- if _,e=tx.ExecContext(ctx,"DELETE FROM management_audit WHERE id NOT IN (SELECT id FROM management_audit ORDER BY id DESC LIMIT 1000) OR at<?",now.Add(-180*24*time.Hour).Unix());e!=nil{return e}
+ if e=appendManagementAuditTx(ctx,tx,p.Name,"alert_policy_saved",now);e!=nil{return e}
  return tx.Commit()
 }
 func registerManagementPolicy(mux *http.ServeMux,s *Store,authorized func(http.ResponseWriter,*http.Request)bool){

@@ -66,7 +66,12 @@ func getAlertSettings(db *sql.DB)AlertSettings{
  if db.QueryRow("SELECT config FROM alert_settings WHERE id=1").Scan(&raw)==nil{json.Unmarshal([]byte(raw),&cfg)}
  return cfg
 }
-func writeAlertSettings(db *sql.DB,c AlertSettings)error{raw,e:=json.Marshal(c);if e!=nil{return e};_,e=db.Exec("INSERT INTO alert_settings(id,config) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config",string(raw));return e}
+func writeAlertSettings(db *sql.DB,c AlertSettings)error{
+ raw,e:=json.Marshal(c);if e!=nil{return e};ctx:=context.Background()
+ tx,e:=db.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback()
+ if _,e=tx.ExecContext(ctx,"INSERT INTO alert_settings(id,config) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config",string(raw));e!=nil{return e}
+ if e=appendManagementAuditTx(ctx,tx,"global","global_alert_settings_saved",time.Now());e!=nil{return e};return tx.Commit()
+}
 func readAlerts(ctx context.Context,db *sql.DB)(AlertResponse,error){
  out:=AlertResponse{Settings:getAlertSettings(db),Events:[]AlertEvent{}}
  rows,e:=db.QueryContext(ctx,"SELECT a.id,a.node,a.kind,a.start,a.end FROM alert_events a WHERE NOT EXISTS (SELECT 1 FROM agent_tokens t WHERE t.name=a.node AND t.hash='REVOKED') ORDER BY CASE WHEN a.end=0 THEN 0 ELSE 1 END,a.id DESC LIMIT 100");if e!=nil{return out,e};defer rows.Close()
