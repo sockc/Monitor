@@ -6,7 +6,7 @@ const fs=require('node:fs');const path=require('node:path');
 const [fixture,out]=process.argv.slice(2);fs.mkdirSync(out,{recursive:true});
 const now=Math.floor(Date.now()/1000),seen=new Date().toISOString();
 const base={hostname:'test-host',os:'Linux',arch:'amd64',agent_version:'v0.9.19.3',cpu:23.2,memory:52.1,disk:38.2,rx_speed:420000,tx_speed:120000,rx_bytes:120000000,tx_bytes:30000000,cpu_cores:4,memory_used:2147483648,memory_total:4294967296,disk_used:15000000000,disk_total:50000000000,uptime:123456,online:true,last_seen:seen,group:'云服务器',location:'新加坡',profile:{price_value:20,price_currency:'USD',billing_cycle:'year',port_mbps:1000,has_ipv4:1,has_ipv6:0}};
-const nodes=[{...base,name:'n-online',display_name:'在线测试节点',favorite:true,sort_order:1},{...base,name:'n-offline',display_name:'离线测试节点',online:false,last_seen:new Date(Date.now()-600000).toISOString(),sort_order:2},{...base,name:'n-pending',display_name:'等待接入',online:false,last_seen:'0001-01-01T00:00:00Z',sort_order:3},{...base,name:'n-router',display_name:'OpenWrt 路由器',os:'OpenWrt',group:'路由器',temperature_c:49.3,wan_interface:'eth0',sort_order:4}];
+const nodes=[{...base,name:'n-online',display_name:'在线测试节点',favorite:true,sort_order:1},{...base,name:'n-offline',display_name:'离线测试节点',online:false,last_seen:new Date(Date.now()-600000).toISOString(),sort_order:2},{...base,name:'n-pending',display_name:'等待接入',online:false,last_seen:'0001-01-01T00:00:00Z',sort_order:3},{...base,name:'n-router',display_name:'OpenWrt 路由器',os:'OpenWrt',group:'路由器',temperature_c:49.3,wan_interface:'eth0',sort_order:2.5}];
 const periods=Object.fromEntries(nodes.map(n=>[n.name,{timezone:'UTC',quota_gb:1000,today_rx:2000,today_tx:3000,month_rx:24000000000,month_tx:12000000000,has_samples:true,expires_on:''}]));
 const settings={offline_seconds:60,cpu_threshold:90,memory_threshold:90,disk_threshold:90,duration_seconds:60,webhook:''};
 const points=Array.from({length:12},(_,i)=>({time:now-(12-i)*1800,cpu:20+i*3,memory:50+i,disk:33,cpu_min:10,cpu_max:85,memory_min:30,memory_max:80,disk_min:30,disk_max:35,count:12}));
@@ -48,6 +48,9 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   const checkOverflow=async view=>{const dim=await page.evaluate(()=>({doc:document.documentElement.scrollWidth,win:innerWidth}));assert.ok(dim.doc<=dim.win+3,label+' '+view+' horizontal overflow '+JSON.stringify(dim))};
   await page.goto('http://monitor.test/');
   await count(4);
+  const assertFlat=async()=>{assert.equal(await page.locator('#nodes .node-group-heading,#nodes [data-group-header]').count(),0);assert.deepEqual(await page.locator('#nodes [data-node]').evaluateAll(els=>els.map(el=>el.dataset.node)),['n-online','n-offline','n-router','n-pending'])};
+  await assertFlat();
+  await page.evaluate(()=>localStorage.setItem('monitor-collapsed-groups',JSON.stringify({'云服务器':true,'路由器':true})));await page.reload();await count(4);await assertFlat();
   for(const theme of ['glass','dark','light']){
    await page.locator('#theme-select').selectOption(theme);
    await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);
@@ -62,7 +65,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
    if(label==='desktop')await click('[data-layout="'+layout+'"].layout-button');
    else await page.locator('#mobile-layout-select').selectOption(layout);
    await page.waitForFunction(l=>document.getElementById('nodes').dataset.layout===l,layout);
-   await checkOverflow('layout '+layout);
+   await checkOverflow('layout '+layout);await assertFlat();
   }
   assert.equal(await page.locator('#node-group').count(),0);
   assert.equal(await page.locator('#node-search').isVisible(),false);
@@ -77,7 +80,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await page.waitForFunction(()=>document.getElementById('overview-month').textContent==='144 GB');
   await page.evaluate(()=>{sessionStorage.setItem('monitor-overview-filters',JSON.stringify({search:'not-found',group:'obsolete'}))});await page.reload();await count(4);assert.equal(await page.locator('#node-search').isVisible(),false);
   await click('[data-view="settings"]');await click('[data-settings-tab="appearance"]');await page.locator('#home-alert-first').check();await click('[data-view="overview"]');assert.equal(await page.locator('#nodes [data-node]').first().getAttribute('data-node'),'n-offline');
-  await click('[data-view="settings"]');await click('[data-settings-tab="appearance"]');await page.locator('#home-alert-first').uncheck();await click('[data-view="overview"]');assert.equal(await page.locator('#nodes [data-node]').first().getAttribute('data-node'),'n-online');
+  await click('[data-view="settings"]');await click('[data-settings-tab="appearance"]');await page.locator('#home-alert-first').uncheck();await click('[data-view="overview"]');await assertFlat();
   await page.locator('#nodes [data-node="n-online"] .identity-text').click();
   await page.waitForFunction(()=>!document.getElementById('view-detail').hidden&&document.getElementById('detail-chart-status').textContent.includes('12'));
   assert.ok(await page.locator('#detail-metrics .detail-meter').count()===3);

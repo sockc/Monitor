@@ -27,9 +27,9 @@ func TestCustomDashboardControls(t *testing.T) {
  }
  for _,needle:=range []string{
   "function cardFieldOn(", "function saveCardFields(", "function saveNodeFavorite(",
-  "function nodeHasAlert(", "function persistNodeOrder(", "data-group-header",
+  "function nodeHasAlert(", "function persistNodeOrder(", "const desired=homeAlertFirst?",
   "data-node-action=\"up\"", "data-node-action=\"down\"",
-  "dragstart", "monitor-card-fields", "monitor-collapsed-groups",
+  "dragstart", "monitor-card-fields", "localStorage.removeItem('monitor-collapsed-groups')",
   "monitor-quick-filter", "currentLayout==='compact'", "currentLayout==='list'",
  } {
   if !strings.Contains(appJS,needle){t.Errorf("missing JS behavior %q",needle)}
