@@ -36,7 +36,7 @@ func validIPFamily(raw string,family int)bool{
  return false
 }
 
-const monitorVersion="v0.9.21.1"
+const monitorVersion="v0.9.22"
 type Sample struct {
  Name string `json:"name"`
  Hostname string `json:"hostname"`

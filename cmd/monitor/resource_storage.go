@@ -132,13 +132,20 @@ func (b *resourceBuffer)update(ctx context.Context,db *sql.DB,v storagePolicyUpd
  if v.Name==""{
   p:=StoragePolicy{v.Mode,v.Days,v.DBLimitMB,v.BackupLimitMB};if v.Inherit||!validStoragePolicy(p){return fmt.Errorf("invalid global policy")}
   if e:=b.flush(ctx,db,time.Now(),true);e!=nil{return e}
-  if _,e:=db.ExecContext(ctx,"UPDATE storage_policy SET mode=?,days=?,db_limit_mb=?,backup_limit_mb=? WHERE id=1",p.Mode,p.Days,p.DBLimitMB,p.BackupLimitMB);e!=nil{return e}
-  b.policies.Global=p
+  tx,e:=db.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback()
+  if _,e=tx.ExecContext(ctx,"UPDATE storage_policy SET mode=?,days=?,db_limit_mb=?,backup_limit_mb=? WHERE id=1",p.Mode,p.Days,p.DBLimitMB,p.BackupLimitMB);e!=nil{return e}
+  if e=appendManagementAuditTx(ctx,tx,"global","storage_policy_saved",time.Now());e!=nil{return e}
+  if e=tx.Commit();e!=nil{return e};b.policies.Global=p
  }else{
   if !validNodeName(v.Name)||(!v.Inherit&&!validHistoryPolicy(v.Mode,v.Days)){return fmt.Errorf("invalid node policy")}
   if e:=b.flushOne(ctx,db,v.Name);e!=nil{return e}
-  if v.Inherit{if _,e:=db.ExecContext(ctx,"DELETE FROM node_storage_policy WHERE name=?",v.Name);e!=nil{return e};delete(b.policies.Nodes,v.Name)
-  }else{if _,e:=db.ExecContext(ctx,"INSERT INTO node_storage_policy(name,mode,days) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET mode=excluded.mode,days=excluded.days",v.Name,v.Mode,v.Days);e!=nil{return e};b.policies.Nodes[v.Name]=NodeStoragePolicy{v.Mode,v.Days}}
+  tx,e:=db.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback()
+  if v.Inherit{_,e=tx.ExecContext(ctx,"DELETE FROM node_storage_policy WHERE name=?",v.Name)
+  }else{_,e=tx.ExecContext(ctx,"INSERT INTO node_storage_policy(name,mode,days) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET mode=excluded.mode,days=excluded.days",v.Name,v.Mode,v.Days)}
+  if e!=nil{return e}
+  if e=appendManagementAuditTx(ctx,tx,v.Name,"storage_policy_saved",time.Now());e!=nil{return e}
+  if e=tx.Commit();e!=nil{return e}
+  if v.Inherit{delete(b.policies.Nodes,v.Name)}else{b.policies.Nodes[v.Name]=NodeStoragePolicy{v.Mode,v.Days}}
  }
  b.checked=time.Time{};b.check(ctx,db,time.Now());return nil
 }

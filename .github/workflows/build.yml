@@ -60,6 +60,7 @@ jobs:
         run: |
           mkdir -p dist
           go build -trimpath -ldflags="-s -w" -o dist/monitor-linux-${GOARCH} ./cmd/monitor
+          if [ "$GOARCH" = amd64 ]; then tar -czf dist/monitor-agent-upgrade-worker.tar.gz -C scripts agent-upgrade-worker.py monitor-agent-upgrade.service monitor-agent-upgrade.timer; fi
           sha256sum dist/* > dist/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
@@ -86,7 +87,7 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           mkdir -p dist
-          go build -trimpath -ldflags="-s -w -X main.version=v0.9.21.1" -o dist/monitor-openwrt-linux-arm64 ./cmd/monitor-openwrt-agent
+          go build -trimpath -ldflags="-s -w -X main.version=v0.9.22" -o dist/monitor-openwrt-linux-arm64 ./cmd/monitor-openwrt-agent
           file dist/monitor-openwrt-linux-arm64
           ls -lh dist/monitor-openwrt-linux-arm64
           test "$(wc -c < dist/monitor-openwrt-linux-arm64)" -le 6291456
@@ -200,16 +201,16 @@ jobs:
           pattern: monitor-*
           path: dist
           merge-multiple: true
-      - name: Publish V0.9.21.1
+      - name: Publish V0.9.22
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd dist && sha256sum monitor-linux-* monitor-openwrt-linux-arm64 monitor-openwrt-agentctl install-openwrt.sh monitor-windows-amd64.exe > SHA256SUMS)
+          (cd dist && sha256sum monitor-linux-* monitor-openwrt-linux-arm64 monitor-openwrt-agentctl install-openwrt.sh monitor-windows-amd64.exe monitor-agent-upgrade-worker.tar.gz > SHA256SUMS)
           HEAD_SHA="$(gh api repos/${{ github.repository }}/git/ref/heads/main --jq .object.sha)"
           if [ "$HEAD_SHA" != "${{ github.sha }}" ]; then echo "Skipping outdated run"; exit 0; fi
-          if gh release view v0.9.21.1 --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload v0.9.21.1 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/SHA256SUMS --clobber --repo "${{ github.repository }}"
-            gh release edit v0.9.21.1 --target "${{ github.sha }}" --repo "${{ github.repository }}"
+          if gh release view v0.9.22 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v0.9.22 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/monitor-agent-upgrade-worker.tar.gz dist/SHA256SUMS --clobber --repo "${{ github.repository }}"
+            gh release edit v0.9.22 --target "${{ github.sha }}" --repo "${{ github.repository }}"
             exit 0
           fi
-          gh release create v0.9.21.1 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/SHA256SUMS --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Monitor V0.9.21.1" --notes "V0.9.21.1: remove homepage group headings and collapse behavior entirely; flat global node order across all three layouts; optional anomaly-first order across all nodes; ignore old group collapse preferences. Preserve stored group metadata, APIs, accounting and storage."
+          gh release create v0.9.22 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/monitor-agent-upgrade-worker.tar.gz dist/SHA256SUMS --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Monitor V0.9.22" --notes "V0.9.22: flat node management, per-node alert thresholds and timed maintenance, cost overview, custom traffic cycle, bounded management audit, opt-in Linux Agent operations and separately provisioned checksum-pinned upgrade worker, opt-in private Web backups. Remote upgrade and Web backup disabled by default; real VPS pilot required before activation. Existing telemetry, history, CLI backups and old Agent protocol preserved."

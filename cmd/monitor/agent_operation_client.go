@@ -6,6 +6,7 @@ import(
  "io"
  "log"
  "net/http"
+ "net/url"
  "os"
  "runtime"
  "strings"
@@ -18,6 +19,7 @@ func agentRestartOptIn()bool{
 // The only executable effect is terminating this Agent process with a nonzero
 // status. No downloaded script, root helper, shell, or host reboot.
 func runAgentOperations(ctx context.Context,server,name,token string){
+ u,e:=url.Parse(server);if e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""{return}
  instance,e:=randomSecret();if e!=nil{return}
  client:=&http.Client{Timeout:5*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
  defer client.CloseIdleConnections()

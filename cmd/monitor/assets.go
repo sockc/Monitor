@@ -886,7 +886,7 @@ $('upgrade-submit').addEventListener('click',async()=>{
 setInterval(()=>{if(!document.hidden&&!$('view-settings').hidden&&!$('settings-management').hidden)loadUpgradeInventory()},30000);
 
 
-const managementAuditLabels={node_created:'新增节点',node_credential_rotated:'轮换节点令牌',node_revoked:'撤销节点',node_deleted:'删除节点',node_identity_renamed:'变更节点身份',node_limits_saved:'保存流量与到期',node_metadata_saved:'保存节点资料',node_order_saved:'保存节点顺序',admin_password_changed:'修改管理员密码',global_alert_settings_saved:'保存全局告警',alert_policy_saved:'保存节点策略',web_backup_create_requested:'请求创建备份',web_backup_created:'备份已创建',web_backup_verify_requested:'请求校验备份',web_backup_verified:'备份校验通过',web_backup_download_requested:'请求下载备份',web_backup_download_authorized:'备份下载已授权',web_backup_delete_requested:'请求删除网页备份',web_backup_deleted:'网页备份已删除'};
+const managementAuditLabels={storage_policy_saved:'保存存储策略',node_created:'新增节点',node_credential_rotated:'轮换节点令牌',node_revoked:'撤销节点',node_deleted:'删除节点',node_identity_renamed:'变更节点身份',node_limits_saved:'保存流量与到期',node_metadata_saved:'保存节点资料',node_order_saved:'保存节点顺序',admin_password_changed:'修改管理员密码',global_alert_settings_saved:'保存全局告警',alert_policy_saved:'保存节点策略',web_backup_create_requested:'请求创建备份',web_backup_created:'备份已创建',web_backup_verify_requested:'请求校验备份',web_backup_verified:'备份校验通过',web_backup_download_requested:'请求下载备份',web_backup_download_authorized:'备份下载已授权',web_backup_delete_requested:'请求删除网页备份',web_backup_deleted:'网页备份已删除'};
 let webBackupData=null,webBackupBusy=false;
 function renderWebBackups(){
  const d=webBackupData,root=$('web-backup-list');root.replaceChildren();
