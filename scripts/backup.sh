@@ -13,6 +13,7 @@ managed=os.path.abspath(dest)=="/var/backups/monitor"
 pattern=re.compile(r"monitor-\d{8}-\d{6}(?:-\d{6})?\.db(?:\.gz)?")
 # Only opt-in compressed snapshots; ordinary manual backup remains directly usable.
 compress=os.environ.get("MONITOR_BACKUP_COMPRESS")=="1"
+offline=os.environ.get("MONITOR_BACKUP_OFFLINE")=="1"
 limit=max(10,int(os.environ.get("MONITOR_BACKUP_TIMEOUT","120")))
 started=time.monotonic();last=0;previous=0
 class BackupTimeout(RuntimeError):pass
@@ -51,7 +52,8 @@ def cleanup_partials(directory):
     for e in os.scandir(directory):
         if not pat.fullmatch(e.name) or not e.is_file(follow_symlinks=False):continue
         if time.time()-e.stat(follow_symlinks=False).st_mtime<86400:continue
-        result=subprocess.run(["lsof","--",e.path],capture_output=True,timeout=10)
+        try:result=subprocess.run(["lsof","--",e.path],capture_output=True,timeout=10)
+        except (OSError,subprocess.TimeoutExpired):continue
         if result.returncode==1 and not result.stdout and not result.stderr:
             os.unlink(e.path);print("Abandoned partial removed:",e.name,flush=True)
 def publish_status(directory):
@@ -68,6 +70,13 @@ lock=os.open(os.path.join(dest,".backup.lock"),os.O_RDWR|os.O_CREAT|os.O_NOFOLLO
 with os.fdopen(lock,"w") as guard:
     try:fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except BlockingIOError:raise RuntimeError("another backup is running")
+    # Older backup scripts did not use the lock. Refuse if an old partial is open.
+    if shutil.which("lsof"):
+        import subprocess
+        for entry in os.scandir(dest):
+            if ".db.partial" in entry.name and entry.is_file(follow_symlinks=False):
+                r=subprocess.run(["lsof","--",entry.path],capture_output=True,timeout=10)
+                if r.returncode==0:raise RuntimeError("older backup still running: "+entry.name)
     signal.alarm(limit)
     print("Backup started; deadline",limit,"seconds",flush=True)
     stamp=datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
@@ -76,17 +85,32 @@ with os.fdopen(lock,"w") as guard:
     zipped=output+".gz.partial"
     src=dst=None
     try:
+        if offline:
+            import subprocess
+            if not shutil.which("lsof"):raise RuntimeError("offline backup requires lsof")
+            if subprocess.run(["lsof","--",database],capture_output=True,timeout=10).returncode==0:raise RuntimeError("offline source is open")
         # Compressed output may temporarily coexist with the verified raw snapshot.
         if shutil.disk_usage(dest).free<(2 if compress else 1)*os.path.getsize(database)+64*1024*1024:
             raise RuntimeError("insufficient space for verified backup; existing backups untouched")
-        src=sqlite3.connect("file:"+database+"?mode=ro",uri=True,timeout=5)
-        dst=sqlite3.connect(partial,timeout=60)
-        with dst:src.backup(dst,pages=8192,sleep=0.05,progress=progress)
+        # After confirmed service stop, copy main file directly only if no
+        # WAL frames exist. Otherwise SQLite merges committed WAL.
+        if offline and (not os.path.exists(database+"-wal") or os.path.getsize(database+"-wal")==0):
+            size=os.path.getsize(database);done=0
+            with open(database,"rb") as f,open(partial,"xb") as d:
+                while chunk:=f.read(8*1024*1024):
+                    d.write(chunk);done+=len(chunk);progress(0,(size-done+4095)//4096,(size+4095)//4096)
+                d.flush();os.fsync(d.fileno())
+            if done!=size or os.path.getsize(database)!=size:raise RuntimeError("offline source changed")
+            dst=sqlite3.connect(partial,timeout=60)
+        else:
+            src=sqlite3.connect("file:"+database+"?mode=ro",uri=True,timeout=5)
+            dst=sqlite3.connect(partial,timeout=60)
+            with dst:src.backup(dst,pages=8192,sleep=0.05,progress=progress)
         print("Backup copied; checking SQLite integrity",flush=True)
         dst.set_progress_handler(lambda: int(time.monotonic()-started>=limit),10000)
         if dst.execute("PRAGMA quick_check").fetchall()!=[("ok",)]:raise RuntimeError("backup quick_check failed")
         dst.close();dst=None
-        src.close();src=None
+        if src:src.close();src=None
         os.chmod(partial,0o600)
         with open(partial,"rb") as f:os.fsync(f.fileno())
         if compress:

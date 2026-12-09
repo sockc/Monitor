@@ -2,7 +2,7 @@
 set -euo pipefail
 [[ "${EUID}" -eq 0 ]] || { echo "root required";exit 1; }
 MODE="${1:-}";[[ "$MODE" == server || "$MODE" == agent ]] || { echo "Usage: sudo bash upgrade.sh server|agent";exit 1; }
-VERSION="${MONITOR_VERSION:-v0.9.19.1}"
+VERSION="${MONITOR_VERSION:-v0.9.19.2}"
 ARCH="$(uname -m)";case "$ARCH" in x86_64)ARCH=amd64;;aarch64|arm64)ARCH=arm64;;*)exit 1;;esac
 ROOT="https://github.com/sockc/Monitor/releases/download/$VERSION"
 command -v flock >/dev/null || { echo "flock required" >&2;exit 1; }
@@ -41,7 +41,7 @@ if [[ "$MODE" == server ]];then
   STOPPED=true
   systemctl stop monitor-server.service
   if lsof "$DB" "$DB-wal" "$DB-shm" 2>/dev/null;then echo "Database still open; upgrade refused" >&2;exit 1;fi
-  MONITOR_BACKUP_TIMEOUT=900 MONITOR_BACKUP_COMPRESS=1 bash "$SCRIPT"
+  MONITOR_BACKUP_TIMEOUT=900 MONITOR_BACKUP_COMPRESS=1 MONITOR_BACKUP_OFFLINE=1 bash "$SCRIPT"
  fi
 fi
 echo "[3/5] Installing verified binary"

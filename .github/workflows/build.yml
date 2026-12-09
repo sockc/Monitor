@@ -38,6 +38,9 @@ jobs:
           for script in scripts/monitorctl scripts/install-release.sh scripts/upgrade.sh scripts/backup.sh scripts/maintain-db.sh scripts/test-monitorctl.sh; do bash -n "$script" || exit 1; done
           bash scripts/test-monitorctl.sh
           python3 scripts/test-storage-maintenance.py
+      - name: Large database backup and restore (AMD64 only)
+        if: matrix.arch == 'amd64'
+        run: python3 scripts/test-storage-maintenance.py --large
       - name: Test
         run: go test ./...
       - name: Race regression (AMD64 runner only)
@@ -77,7 +80,7 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           mkdir -p dist
-          go build -trimpath -ldflags="-s -w -X main.version=v0.9.19.1" -o dist/monitor-openwrt-linux-arm64 ./cmd/monitor-openwrt-agent
+          go build -trimpath -ldflags="-s -w -X main.version=v0.9.19.2" -o dist/monitor-openwrt-linux-arm64 ./cmd/monitor-openwrt-agent
           file dist/monitor-openwrt-linux-arm64
           ls -lh dist/monitor-openwrt-linux-arm64
           test "$(wc -c < dist/monitor-openwrt-linux-arm64)" -le 6291456
@@ -166,16 +169,16 @@ jobs:
           pattern: monitor-*
           path: dist
           merge-multiple: true
-      - name: Publish V0.9.19.1
+      - name: Publish V0.9.19.2
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum monitor-linux-* monitor-openwrt-linux-arm64 monitor-openwrt-agentctl install-openwrt.sh monitor-windows-amd64.exe > SHA256SUMS)
           HEAD_SHA="$(gh api repos/${{ github.repository }}/git/ref/heads/main --jq .object.sha)"
           if [ "$HEAD_SHA" != "${{ github.sha }}" ]; then echo "Skipping outdated run"; exit 0; fi
-          if gh release view v0.9.19.1 --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload v0.9.19.1 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/SHA256SUMS --clobber --repo "${{ github.repository }}"
-            gh release edit v0.9.19.1 --target "${{ github.sha }}" --repo "${{ github.repository }}"
+          if gh release view v0.9.19.2 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v0.9.19.2 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/SHA256SUMS --clobber --repo "${{ github.repository }}"
+            gh release edit v0.9.19.2 --target "${{ github.sha }}" --repo "${{ github.repository }}"
             exit 0
           fi
-          gh release create v0.9.19.1 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/SHA256SUMS --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Monitor V0.9.19.1" --notes "V0.9.19.1: bounded WAL and retention retry; verified daily traffic archival; monthly resolved alert archival; disk-space alerts and storage dashboard; verified backup rotation and safe offline database compaction; storage pressure regression. Existing identities and daily totals preserved."
+          gh release create v0.9.19.2 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/SHA256SUMS --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Monitor V0.9.19.2" --notes "V0.9.19.2: compact raw payload, weighted resource history tiers, preserved traffic ledger, bounded visible backups, large database offline fallback, verified gzip restore and upgrade locking. Historical data changes granularity; older binaries require pre-upgrade backup for full historical compatibility."

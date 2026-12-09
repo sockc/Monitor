@@ -5,7 +5,7 @@ set -euo pipefail
 
 SELF="/usr/local/bin/monitorctl"
 RAW="https://raw.githubusercontent.com/sockc/Monitor/main/scripts"
-VERSION="${MONITOR_VERSION:-v0.9.19.1}"
+VERSION="${MONITOR_VERSION:-v0.9.19.2}"
 
 note(){ printf '%s\n' "$*"; }
 fail(){ printf '错误：%s\n' "$*" >&2;exit 1; }
@@ -140,7 +140,7 @@ maintain_server_db(){
  if [[ "$(stat -c %s /var/lib/monitor/monitor.db)" -gt 536870912 ]];then
   available lsof
   note "大型数据库：停服创建一致性备份，完成后恢复服务。"
-  (trap 'systemctl start monitor-server.service' EXIT;systemctl stop monitor-server.service; if lsof /var/lib/monitor/monitor.db /var/lib/monitor/monitor.db-wal /var/lib/monitor/monitor.db-shm 2>/dev/null;then exit 1;fi; MONITOR_BACKUP_TIMEOUT=900 MONITOR_BACKUP_COMPRESS=1 backup_server) || fail "数据库备份失败，未执行维护"
+  (trap 'systemctl start monitor-server.service' EXIT;systemctl stop monitor-server.service; if lsof /var/lib/monitor/monitor.db /var/lib/monitor/monitor.db-wal /var/lib/monitor/monitor.db-shm 2>/dev/null;then exit 1;fi; MONITOR_BACKUP_TIMEOUT=900 MONITOR_BACKUP_COMPRESS=1 MONITOR_BACKUP_OFFLINE=1 backup_server) || fail "数据库备份失败，未执行维护"
  else
   MONITOR_BACKUP_COMPRESS=1 backup_server || fail "数据库备份失败，未执行维护"
  fi
@@ -228,7 +228,7 @@ main(){
   upgrade) valid_role "$role";upgrade_role "$role";;
   status) [[ -z "$role" ]] || valid_role "$role";status_role "$role";;
   logs) valid_role "$role";logs_role "$role";;
-  backup) backup_server;;
+  backup) need_root backup;available flock;exec 9>/run/lock/monitor-maintenance.lock;flock -n 9 || fail "已有升级或数据库维护任务运行";backup_server;;
   db-maintain) maintain_server_db;;
   uninstall) valid_role "$role";uninstall_role "$role";;
   self-update) update_self;;
