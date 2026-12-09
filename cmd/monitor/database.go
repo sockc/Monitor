@@ -85,6 +85,9 @@ func openDB(path string)(*sql.DB,error){
  "CREATE TABLE IF NOT EXISTS agent_operation(id TEXT PRIMARY KEY,node TEXT NOT NULL,credential_hash TEXT NOT NULL,instance TEXT NOT NULL,action TEXT NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL,deadline INTEGER NOT NULL,updated INTEGER NOT NULL)",
  "CREATE INDEX IF NOT EXISTS idx_agent_operation_node ON agent_operation(node,created DESC)",
  "CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_operation_active ON agent_operation(node) WHERE state IN ('queued','dispatched')",
+ "CREATE TABLE IF NOT EXISTS agent_upgrade_job(id TEXT PRIMARY KEY,node TEXT NOT NULL,credential_hash TEXT NOT NULL,target TEXT NOT NULL,worker TEXT NOT NULL DEFAULT '',state TEXT NOT NULL,created INTEGER NOT NULL,deadline INTEGER NOT NULL,updated INTEGER NOT NULL)",
+ "CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_upgrade_active ON agent_upgrade_job(node) WHERE state IN ('queued','dispatched')",
+ "CREATE INDEX IF NOT EXISTS idx_agent_upgrade_history ON agent_upgrade_job(created DESC)",
  // Node removal must be safe even before alertSchema creates its indices.
  "CREATE TABLE IF NOT EXISTS alert_events (id INTEGER PRIMARY KEY AUTOINCREMENT,node TEXT NOT NULL,kind TEXT NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL DEFAULT 0)",
  "CREATE INDEX IF NOT EXISTS idx_alert_retention ON alert_events(end)",
@@ -190,6 +193,7 @@ func revokeNode(ctx context.Context,db *sql.DB,name string)error{
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash",name,"REVOKED");err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM alert_events WHERE node=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE agent_operation SET state='cancelled',updated=? WHERE node=? AND state IN ('queued','dispatched')",time.Now().Unix(),name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE agent_upgrade_job SET state='cancelled',updated=? WHERE node=? AND state IN ('queued','dispatched')",time.Now().Unix(),name);err!=nil{return err}
  return tx.Commit()
 }
 func removeNode(ctx context.Context,db *sql.DB,name string)error{
@@ -216,6 +220,7 @@ func removeNode(ctx context.Context,db *sql.DB,name string)error{
  if _,err=tx.ExecContext(ctx,"DELETE FROM alert_events WHERE node=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash",name,"REVOKED");err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE agent_operation SET state='cancelled',updated=? WHERE node=? AND state IN ('queued','dispatched')",time.Now().Unix(),name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE agent_upgrade_job SET state='cancelled',updated=? WHERE node=? AND state IN ('queued','dispatched')",time.Now().Unix(),name);err!=nil{return err}
  return tx.Commit()
 }
 func renameNode(ctx context.Context,db *sql.DB,old,new string)error{

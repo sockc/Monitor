@@ -63,6 +63,8 @@ func (o *agentOps) create(ctx context.Context,name string,now int64)(AgentOperat
  var hash string
  if e:=o.s.db.QueryRowContext(ctx,"SELECT hash FROM agent_tokens WHERE name=?",name).Scan(&hash);e!=nil{return a,errOpConflict}
  if hash=="REVOKED"||hash!=cap.Hash{return a,errOpConflict}
+ var upgrading int
+ if e:=o.s.db.QueryRowContext(ctx,"SELECT COUNT(*) FROM agent_upgrade_job WHERE node=? AND state IN ('queued','dispatched') AND deadline>?",name,now).Scan(&upgrading);e!=nil{return a,e};if upgrading>0{return a,errOpConflict}
  id,e:=randomSecret();if e!=nil{return a,e}
  tx,e:=o.s.db.BeginTx(ctx,nil);if e!=nil{return a,e};defer tx.Rollback()
  // Expire stale tasks, then enforce a single active operation and a cooldown.
