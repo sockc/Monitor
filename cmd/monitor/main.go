@@ -163,6 +163,7 @@ func main(){
  registerManagementPolicy(mux,s,authorized)
  registerAgentOperations(mux,s,authorized)
  registerAgentUpgrades(mux,s,authorized)
+ registerWebBackups(mux,s.db,*dbpath,authorized)
  auth.routes(mux)
  mux.HandleFunc("/api/v1/tokens",func(w http.ResponseWriter,r *http.Request){
   if !authorized(w,r){return}
