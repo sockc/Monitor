@@ -72,6 +72,8 @@ main .section-heading h1,#view-overview .dashboard-heading h1,#view-detail .deta
 .chart-legend .legend-memory:before{background:var(--m-memory)}
 .chart-legend .legend-disk:before{background:var(--m-disk)}
 .chart-legend .legend-range:before{height:9px;background:color-mix(in srgb,var(--m-cpu) 22%,transparent);border:1px solid var(--m-cpu)}
+#history-legend[data-metric=memory]{--m-cpu:var(--m-memory)}
+#history-legend[data-metric=disk]{--m-cpu:var(--m-disk)}
 #history-chart,#detail-chart{display:block;width:100%!important;max-width:100%;max-height:none!important;object-fit:fill!important;border-radius:8px;background:var(--m-inset)!important}
 .chart-readout{background:var(--m-inset)!important;border:1px solid var(--m-line)!important;border-radius:8px!important;padding:8px 10px!important;color:var(--m-text)!important;line-height:1.55}
 #traffic-bars .traffic-row{display:grid!important;grid-template-columns:minmax(90px,130px) minmax(0,1fr) minmax(60px,auto);align-items:center;gap:10px;color:var(--m-muted);padding:4px 0}
@@ -128,6 +130,8 @@ main .section-heading h1,#view-overview .dashboard-heading h1,#view-detail .deta
 .daily-traffic-row span:not(:first-child){text-align:right}
 @media(min-width:1050px){#view-overview .dashboard-heading h1{font-size:22px!important}#view-overview .summary-strip>div{min-height:64px!important}#view-overview .server-grid[data-layout=compact] .dashboard-node.glass-node{padding:12px!important}}
 @media(max-width:779px){
+ html[data-theme=glass] body:before{display:none}
+ html[data-theme=glass] body{background-attachment:scroll!important}
  body>header .monitor-brand small{display:none}
  body>header .top-nav .nav-btn{min-height:40px!important;padding:7px 4px!important;font-size:12px!important}
  body>header .top-nav .nav-btn .ui-icon{width:15px;height:15px}
