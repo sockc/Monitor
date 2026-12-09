@@ -141,7 +141,7 @@ func main(){
    if failures==1||failures%10==0{log.Printf("report failed (%d): %v",failures,e)}
    // Backoff avoids a request storm while the router has no Internet.
    for i:=1;i<failures&&delay<120*time.Second;i++{delay*=2}
-   if delay>120*time.Second{delay=120*time.Second}
+   if delay>120*time.Second&&c.Interval<120{delay=120*time.Second}
   }else{
    if failures>0{log.Printf("connection recovered after %d failed reports",failures)}
    failures=0

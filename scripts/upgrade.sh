@@ -17,9 +17,9 @@ fi
 cp -p /usr/local/bin/monitor "$T/previous"
 install -m 0755 "$T/monitor" /usr/local/bin/monitor.new
 mv -f /usr/local/bin/monitor.new /usr/local/bin/monitor
-systemctl restart "monitor-$MODE.service"
-sleep 3
 HEALTH_OK=true
+if ! systemctl restart "monitor-$MODE.service"; then HEALTH_OK=false; fi
+sleep 3
 if [[ "$MODE" == server ]]; then
  PORT="${MONITOR_HEALTH_PORT:-}"
  if [[ -z "$PORT" ]]; then
@@ -34,7 +34,7 @@ fi
 if ! systemctl is-active --quiet "monitor-$MODE.service" || [[ "$HEALTH_OK" != true ]]; then
  install -m 0755 "$T/previous" /usr/local/bin/monitor.rollback
  mv -f /usr/local/bin/monitor.rollback /usr/local/bin/monitor
- systemctl restart "monitor-$MODE.service"
+ if ! systemctl restart "monitor-$MODE.service"; then echo "Upgrade failed; previous binary restored but service restart failed" >&2;exit 1;fi
  echo "Upgrade failed; binary rolled back" >&2
  exit 1
 fi

@@ -59,6 +59,8 @@ func runDatabaseMaintenance(ctx context.Context,db *sql.DB,path string){
   removed,err:=pruneOldSamples(cleanCtx,db,time.Now())
   if err!=nil{if ctx.Err()==nil{log.Printf("database retention failed: %v",err)};return}
   if removed>0{log.Printf("database retention removed %d expired samples",removed)}
+  var mode int
+  if cleanCtx.Err()==nil&&db.QueryRowContext(cleanCtx,"PRAGMA auto_vacuum").Scan(&mode)==nil&&mode==2{if _,err:=db.ExecContext(cleanCtx,"PRAGMA incremental_vacuum(256)");err!=nil&&ctx.Err()==nil{log.Printf("incremental vacuum: %v",err)}}
  }
  clean()
  if n,err:=walSize(path);err==nil&&n>=walWarningBytes{

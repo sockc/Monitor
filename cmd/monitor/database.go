@@ -11,7 +11,6 @@ import (
  "os"
  "net/http"
  "path/filepath"
- "sort"
  "strings"
  "sync"
  "time"
@@ -49,6 +48,10 @@ func openDB(path string)(*sql.DB,error){
  if err:=os.MkdirAll(filepath.Dir(path),0700);err!=nil{return nil,err}
  db,err:=sql.Open("sqlite",path);if err!=nil{return nil,err}
  db.SetMaxOpenConns(1)
+ // Incremental auto-vacuum is only enabled on new empty databases.
+ var tables int
+ if err=db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").Scan(&tables);err!=nil{db.Close();return nil,err}
+ if tables==0{if _,err=db.Exec("PRAGMA auto_vacuum=INCREMENTAL");err!=nil{db.Close();return nil,err}}
  for _,q:=range []string{
  "PRAGMA journal_mode=WAL",
  "PRAGMA busy_timeout=5000",
@@ -125,29 +128,30 @@ type TrafficBucket struct {Time int64 `json:"time"`;RX uint64 `json:"rx"`;TX uin
 type TrafficSummary struct {RX uint64 `json:"rx"`;TX uint64 `json:"tx"`;Buckets []TrafficBucket `json:"buckets"`}
 func validNodeName(n string)bool{if len(n)<1||len(n)>64{return false};for _,r:=range n{if !((r>='a'&&r<='z')||(r>='A'&&r<='Z')||(r>='0'&&r<='9')||r=='-'||r=='_'){return false}};return true}
 func queryTraffic(ctx context.Context,db *sql.DB,name string,hours int)(TrafficSummary,error){
- // Counters are monotonic between restarts; a decrease indicates counter reset.
- // Reject implausibly large jumps; aggregate by hourly buckets (30d max 720).
- rows,err:=db.QueryContext(ctx,"SELECT ts,payload FROM samples WHERE name=? AND ts>=? ORDER BY ts",name,time.Now().Add(-time.Duration(hours)*time.Hour).Unix())
- out:=TrafficSummary{Buckets:[]TrafficBucket{}};if err!=nil{return out,err};defer rows.Close()
- buckets:=map[int64]*TrafficBucket{};var previous Sample;var seen bool
- for rows.Next(){
-  var ts int64;var raw string;if err=rows.Scan(&ts,&raw);err!=nil{return out,err}
-  var current Sample;if json.Unmarshal([]byte(raw),&current)!=nil{continue}
-  if seen{
-   if current.WANInterface!=previous.WANInterface&&(current.WANInterface!=""||previous.WANInterface!=""){previous=current;continue}
-   var rx,tx uint64
-   // Network counters can reset on reboots, or an interface can disappear.
-   if current.Uptime>=previous.Uptime && current.RxBytes>=previous.RxBytes {rx=current.RxBytes-previous.RxBytes}
-   if current.Uptime>=previous.Uptime && current.TxBytes>=previous.TxBytes {tx=current.TxBytes-previous.TxBytes}
-   bucket:=ts/3600*3600
-   b:=buckets[bucket];if b==nil{b=&TrafficBucket{Time:bucket};buckets[bucket]=b}
-   b.RX+=rx;b.TX+=tx;out.RX+=rx;out.TX+=tx
-  }
-  previous=current;seen=true
- }
- if err=rows.Err();err!=nil{return out,err}
- keys:=make([]int64,0,len(buckets));for t:=range buckets{keys=append(keys,t)};sort.Slice(keys,func(i,j int)bool{return keys[i]<keys[j]});for _,t:=range keys{out.Buckets=append(out.Buckets,*buckets[t])}
- return out,nil
+ // Project only network fields and aggregate in SQLite. Preserve the existing
+ // historical window (first sample is a baseline) and do not rewrite stored
+ // quota totals. Use the same delta policy as live ingestion.
+ const q=`WITH raw AS (
+ SELECT ts, CASE WHEN json_valid(payload) THEN payload ELSE NULL END AS p FROM samples WHERE name=? AND ts>=?
+ ), valid AS (
+ SELECT ts, COALESCE(json_extract(p,'$.uptime'),0) AS uptime,
+ COALESCE(json_extract(p,'$.rx_bytes'),0) AS rx, COALESCE(json_extract(p,'$.tx_bytes'),0) AS tx,
+ COALESCE(json_extract(p,'$.wan_interface'),'') AS wan,COALESCE(json_extract(p,'$.wan6_interface'),'') AS wan6 FROM raw WHERE json_type(p)='object'
+ ), delta AS (
+ SELECT ts,ts-lag(ts) OVER w AS dt,uptime-lag(uptime) OVER w AS du,
+ rx-lag(rx) OVER w AS dr,tx-lag(tx) OVER w AS dw,
+ wan,lag(wan) OVER w AS oldwan,wan6,lag(wan6) OVER w AS oldwan6
+ FROM valid WINDOW w AS (ORDER BY ts)
+ ), checked AS (
+ SELECT ts,CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000
+ AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' THEN dr ELSE 0 END AS rx,
+ CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000
+ AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' THEN dw ELSE 0 END AS tx FROM delta WHERE dt IS NOT NULL
+ ) SELECT (ts/3600)*3600,SUM(rx),SUM(tx) FROM checked GROUP BY ts/3600 ORDER BY ts/3600`
+ out:=TrafficSummary{Buckets:[]TrafficBucket{}}
+ rows,err:=db.QueryContext(ctx,q,name,time.Now().Add(-time.Duration(hours)*time.Hour).Unix());if err!=nil{return out,err};defer rows.Close()
+ for rows.Next(){var b TrafficBucket;if err=rows.Scan(&b.Time,&b.RX,&b.TX);err!=nil{return out,err};out.RX+=b.RX;out.TX+=b.TX;out.Buckets=append(out.Buckets,b)}
+ return out,rows.Err()
 }
 
 func sameOrigin(r *http.Request)bool{origin:=r.Header.Get("Origin");return origin==""||origin=="https://"+r.Host||origin=="http://"+r.Host}
