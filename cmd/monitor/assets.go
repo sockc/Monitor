@@ -115,7 +115,7 @@ bindHistoryPoint('history-chart','history-point','history');
 bindHistoryPoint('detail-chart','detail-point','detail');
 async function drawHistory(){if(document.hidden||$('view-statistics').hidden)return;const ticket=++historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value,metricValue=$('history-metric').value;if(!name)return;try{const r=await fetch('/api/v1/history?name='+encodeURIComponent(name)+'&hours='+encodeURIComponent($('history-hours').value));if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('history-metric').value!==metricValue||$('view-statistics').hidden)return;historyChartPoints=data;historyChartCursor=-1;$('history-legend').dataset.metric=metricValue;$('history-point').textContent=data.length?'触摸或移动到曲线上查看具体数值':'当前时间段没有监控采样';paintResourceChart($('history-chart'),data,[metricValue],hours);$('history-status').textContent=data.length+' 个采样区间';drawTraffic()}catch(e){if(ticket===historyFetchSequence){historyChartPoints=[];paintResourceChart($('history-chart'),[],[metricValue],hours);$('history-point').textContent='历史数据暂不可用';$('history-status').textContent='历史数据获取失败：'+e.message}}}
 ['history-name','history-hours','history-metric'].forEach(k=>document.addEventListener('change',e=>{if(e.target.id===k){historyChartPoints=[];historyChartCursor=-1;paintResourceChart($('history-chart'),[],[$('history-metric').value],$('history-hours').value);$('history-point').textContent='正在读取历史数据…';$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren();drawHistory()}}));async function drawTraffic(){if(document.hidden||$('view-statistics').hidden)return;const ticket=historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value;if(!name)return;try{const r=await fetch('/api/v1/traffic?name='+encodeURIComponent(name)+'&hours='+(hours==='8760'?'720':hours));if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('view-statistics').hidden)return;$('traffic-summary').textContent=hours==='8760'?'365天资源趋势 · 流量仅查询最近30天':'统计范围内的采样增量';$('traffic-kpis').innerHTML=storageKPI('接收流量',formatBytes(d.rx),'下载')+storageKPI('发送流量',formatBytes(d.tx),'上传')+storageKPI('合计',formatBytes(d.rx+d.tx),'接收 + 发送');const shown=d.buckets.slice(-24),max=Math.max(1,...shown.map(b=>b.rx+b.tx));$('traffic-bars').innerHTML=shown.length?shown.map(b=>'<div class="item traffic-row"><span>'+esc(new Date(b.time*1000).toLocaleString())+'</span><div class="traffic-stack" aria-label="'+esc('接收 '+formatBytes(b.rx)+'，发送 '+formatBytes(b.tx))+'"><i style="width:'+(b.rx/max*100)+'%"></i><i style="width:'+(b.tx/max*100)+'%"></i></div><strong>'+formatBytes(b.rx+b.tx)+'</strong></div>').join(''):'<p class="muted">当前范围没有流量记录</p>'}catch(e){if(ticket===historyFetchSequence&&$('history-name').value===name){$('traffic-summary').textContent='流量查询失败：'+e.message;$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren()}}}
-function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage'){refreshStorage();loadStoragePolicy()}if(tab==='management'){loadManagementPolicy();loadAgentOperations();loadUpgradeInventory();}if(tab==='nodes'&&typeof renderNodeCosts==='function'&&cachedNodes.length)renderNodeCosts(cachedNodes)}
+function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage'){refreshStorage();loadStoragePolicy();loadWebBackups()}if(tab==='management'){loadManagementPolicy();loadAgentOperations();loadUpgradeInventory();}if(tab==='nodes'&&typeof renderNodeCosts==='function'&&cachedNodes.length)renderNodeCosts(cachedNodes)}
 document.querySelectorAll('.settings-tab').forEach(b=>b.addEventListener('click',()=>switchSettingsTab(b.dataset.settingsTab)));
 function toggleAddPanel(show){switchView('settings');switchSettingsTab('nodes');$('add-panel').hidden=!show;if(show){$('server-url').value=$('server-url').value||(location.origin.startsWith('https://')?location.origin:'');$('add-panel').scrollIntoView({behavior:'smooth',block:'nearest'})}}
 $('add-node').addEventListener('click',()=>toggleAddPanel(true));
@@ -803,7 +803,7 @@ async function loadManagementPolicy(){
  if(managementBusy)return;managementBusy=true;$('management-save').disabled=true;$('management-refresh').disabled=true;
  try{const r=await fetch('/api/v1/management-policy',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);managementData=await r.json();
  const sel=$('management-node'),old=sel.value;sel.replaceChildren(...cachedNodes.map(n=>new Option(n.display_name||n.name,n.name)));if(cachedNodes.some(n=>n.name===old))sel.value=old;
- const audit=$('management-audit');audit.replaceChildren();for(const a of managementData.audit||[]){const d=document.createElement('div');d.textContent=new Date(a.at*1000).toLocaleString()+' · '+a.node+' · 保存节点策略';audit.append(d)}if(!audit.childNodes.length)audit.textContent='暂无操作记录';
+ const audit=$('management-audit');audit.replaceChildren();for(const a of managementData.audit||[]){const d=document.createElement('div');d.textContent=new Date(a.at*1000).toLocaleString()+' · '+a.node+' · '+(managementAuditLabels[a.action]||a.action);audit.append(d)}if(!audit.childNodes.length)audit.textContent='暂无操作记录';
  $('management-status').textContent='已读取节点策略';
  }catch(e){managementData=null;$('management-status').textContent='读取失败：'+e.message}
  finally{managementBusy=false;$('management-refresh').disabled=false;renderManagementPolicy()}
@@ -884,5 +884,49 @@ $('upgrade-submit').addEventListener('click',async()=>{
  finally{upgradeBusy=false;await loadUpgradeInventory()}
 });
 setInterval(()=>{if(!document.hidden&&!$('view-settings').hidden&&!$('settings-management').hidden)loadUpgradeInventory()},30000);
+
+
+const managementAuditLabels={alert_policy_saved:'保存节点策略',web_backup_create_requested:'请求创建备份',web_backup_created:'备份已创建',web_backup_verify_requested:'请求校验备份',web_backup_verified:'备份校验通过',web_backup_download_requested:'请求下载备份',web_backup_download_authorized:'备份下载已授权',web_backup_delete_requested:'请求删除网页备份',web_backup_deleted:'网页备份已删除'};
+let webBackupData=null,webBackupBusy=false;
+function renderWebBackups(){
+ const d=webBackupData,root=$('web-backup-list');root.replaceChildren();
+ $('web-backup-create').disabled=webBackupBusy||!d?.enabled||d.entries.length>=d.limit_count||d.used_bytes>=d.limit_bytes;
+ if(!d){$('web-backup-summary').textContent='无法读取网页备份';return}
+ if(!d.enabled){$('web-backup-summary').textContent='未启用：需服务器管理员本地授权 MONITOR_WEB_BACKUP_ENABLED=1（Linux）';return}
+ $('web-backup-summary').textContent=d.entries.length+' / '+d.limit_count+' 份 · '+formatBytes(d.used_bytes||0)+' / '+formatBytes(d.limit_bytes)+' · 不自动删除';
+ for(const v of d.entries){
+  const row=document.createElement('div');row.className='web-backup-row';
+  const meta=document.createElement('div'),title=document.createElement('strong'),detail=document.createElement('small'),digest=document.createElement('small');
+  title.textContent=v.id;detail.textContent=new Date(v.created*1000).toLocaleString()+' · '+formatBytes(v.bytes);digest.textContent='SHA256 '+v.sha256;digest.className='web-backup-digest';meta.append(title,detail,digest);
+  const actions=document.createElement('div');actions.className='web-backup-actions';
+  for(const [action,label] of [['verify','校验'],['download','下载'],['delete','删除']]){
+   const b=document.createElement('button');b.type='button';b.className='subtle-btn';b.textContent=label;b.disabled=webBackupBusy;b.addEventListener('click',()=>webBackupAction(action,v.id));actions.append(b)
+  }row.append(meta,actions);root.append(row)
+ }
+ if(!d.entries.length)root.textContent='暂无网页备份';
+}
+async function loadWebBackups(){
+ if(webBackupBusy)return;webBackupBusy=true;$('web-backup-refresh').disabled=true;renderWebBackups();
+ try{const r=await fetch('/api/v1/web-backups',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);webBackupData=await r.json()}
+ catch(e){webBackupData=null;$('web-backup-status').textContent='读取失败：'+e.message}
+ finally{webBackupBusy=false;$('web-backup-refresh').disabled=false;renderWebBackups()}
+}
+async function webBackupAction(action,id=''){
+ if(webBackupBusy||!webBackupData?.enabled)return;
+ if(action==='delete'&&!confirm('删除这份网页备份 '+id+'？不会影响命令行备份或运行中的数据库。'))return;
+ if(action==='create'&&!confirm('创建一致性数据库快照？可能增加短时磁盘读写，原有备份不会删除。'))return;
+ if(action==='download'){
+  if(!confirm('备份含配置和凭据哈希，请保存到可信设备。确认下载？'))return;
+  const form=document.createElement('form');form.method='POST';form.action='/api/v1/web-backups';form.target='_blank';
+  for(const [key,value] of Object.entries({action,id})){const input=document.createElement('input');input.type='hidden';input.name=key;input.value=value;form.append(input)}
+  document.body.append(form);form.submit();form.remove();$('web-backup-status').textContent='已发起下载请求，以浏览器下载结果为准';return
+ }
+ webBackupBusy=true;renderWebBackups();$('web-backup-refresh').disabled=true;$('web-backup-status').textContent=action==='create'?'正在生成并校验快照…':'正在处理…';
+ try{const r=await fetch('/api/v1/web-backups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id})});if(!r.ok)throw Error('HTTP '+r.status);$('web-backup-status').textContent=({create:'已创建并校验',verify:'SHA256 与 SQLite 完整性校验通过',delete:'已删除指定网页备份'})[action]}
+ catch(e){$('web-backup-status').textContent='未确认结果：'+e.message+'；请刷新列表，勿重复提交'}
+ finally{webBackupBusy=false;await loadWebBackups()}
+}
+$('web-backup-refresh').addEventListener('click',loadWebBackups);
+$('web-backup-create').addEventListener('click',()=>webBackupAction('create'));
 
 refresh();alertsLoad();loadNodeLimits();refreshPeriods();startPolling();`

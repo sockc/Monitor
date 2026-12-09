@@ -84,4 +84,9 @@ body>header #nav-search-toggle[aria-expanded=true]{color:var(--m-accent)!importa
 #upgrade-roster .upgrade-node-row span{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 #upgrade-roster .upgrade-node-row small{color:var(--m-muted)}
 #view-settings #upgrade-roster{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))!important}
+.web-backup-list{display:grid;gap:8px;margin-top:10px}
+.web-backup-row{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--m-line);border-radius:8px;padding:8px;min-width:0;flex-wrap:wrap}
+.web-backup-row>div:first-child{min-width:0;flex:1 1 180px;display:grid;gap:4px;overflow-wrap:anywhere}
+.web-backup-digest{font-family:monospace;font-size:10px;color:var(--m-muted);overflow-wrap:anywhere}
+.web-backup-actions{display:flex;gap:5px;flex-wrap:wrap}
 `

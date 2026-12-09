@@ -37,7 +37,7 @@ type webBackupEntry struct{
 }
 type webBackups struct{db *sql.DB;source,dir string;enabled bool;mu sync.Mutex}
 func newWebBackups(db *sql.DB,path string,enabled bool)*webBackups{
- return &webBackups{db:db,source:path,dir:filepath.Join(filepath.Dir(path),"web-backups"),enabled:enabled}
+ return &webBackups{db:db,source:path,dir:filepath.Join(filepath.Dir(path),"web-backups"),enabled:enabled&&runtime.GOOS=="linux"}
 }
 func(b *webBackups) ensureDir()error{
  if e:=os.Mkdir(b.dir,0700);e!=nil&&!os.IsExist(e){return e}
@@ -79,10 +79,11 @@ func(b *webBackups) list()([]webBackupEntry,int64,error){
  for i,j:=0,len(out)-1;i<j;i,j=i+1,j-1{out[i],out[j]=out[j],out[i]}
  return out,used,nil
 }
-func backupReadDB(path string)(*sql.DB,error){
+func backupReadDB(path string,immutable bool)(*sql.DB,error){
  abs,e:=filepath.Abs(path);if e!=nil{return nil,e};abs=filepath.ToSlash(abs)
  if runtime.GOOS=="windows"&&!strings.HasPrefix(abs,"/"){abs="/"+abs}
- u:=url.URL{Scheme:"file",Path:abs,RawQuery:"mode=ro"}
+ q:="mode=ro";if immutable{q+="&immutable=1"}
+ u:=url.URL{Scheme:"file",Path:abs,RawQuery:q}
  db,e:=sql.Open("sqlite",u.String());if e!=nil{return nil,e};db.SetMaxOpenConns(1);return db,nil
 }
 func backupDigest(ctx context.Context,f *os.File)(string,error){
@@ -91,7 +92,7 @@ func backupDigest(ctx context.Context,f *os.File)(string,error){
  return hex.EncodeToString(h.Sum(nil)),nil
 }
 func backupQuickCheck(ctx context.Context,path string)error{
- db,e:=backupReadDB(path);if e!=nil{return e};defer db.Close()
+ db,e:=backupReadDB(path,true);if e!=nil{return e};defer db.Close()
  rows,e:=db.QueryContext(ctx,"PRAGMA quick_check");if e!=nil{return e};defer rows.Close()
  var n int
  for rows.Next(){var v string;if e=rows.Scan(&v);e!=nil{return e};n++;if v!="ok"||n>1{return errWebBackupInvalid}}
@@ -112,7 +113,7 @@ func(b *webBackups) create(ctx context.Context)(webBackupEntry,error){
  if len(entries)>=webBackupCount||used>=webBackupLimit{return v,errWebBackupLimit}
  // Separate read-only connection: avoid holding Store lock or consuming the
  // sole ingest connection. VACUUM INTO is a consistent compact SQLite snapshot.
- db,e:=backupReadDB(b.source);if e!=nil{return v,e};defer db.Close()
+ db,e:=backupReadDB(b.source,false);if e!=nil{return v,e};defer db.Close()
  if _,e=db.ExecContext(ctx,"PRAGMA busy_timeout=3000");e!=nil{return v,e}
  var pages,size int64
  if e=db.QueryRowContext(ctx,"PRAGMA page_count").Scan(&pages);e!=nil{return v,e}

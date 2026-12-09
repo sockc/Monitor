@@ -19,11 +19,12 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
  try{
  for(const [label,width,height] of [['desktop',1440,900],['mobile',390,844],['narrow',320,700]]){
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:label==='desktop'?1:2,isMobile:label!=='desktop',hasTouch:label!=='desktop'});
-  const errors=[];const requests=[];let policy={global:{...policyDefault},nodes:{}};let management={global:{...settings},policies:{},audit:[]};let limits={};const cyclePeriods=JSON.parse(JSON.stringify(periods));page.on('pageerror',e=>errors.push(String(e)));
+  const errors=[];const requests=[];let policy={global:{...policyDefault},nodes:{}};let management={global:{...settings},policies:{},audit:[]};let limits={};let webBackups=[];const cyclePeriods=JSON.parse(JSON.stringify(periods));page.on('pageerror',e=>errors.push(String(e)));
   await page.route('http://monitor.test/**',async route=>{
    const url=new URL(route.request().url()),p=url.pathname;
    if(p.startsWith('/api/v1/')){
     requests.push(p+url.search);let data;
+    if(p.endsWith('/web-backups')&&route.request().method()==='POST'){const v=route.request().postDataJSON();if(v.action==='create'){const item={id:'web-20261210-010203-aabbccddeeff0011',created:now,bytes:1048576,sha256:'a'.repeat(64)};webBackups.push(item);return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(item)})}if(v.action==='verify')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(webBackups[0])});if(v.action==='delete'){webBackups=webBackups.filter(x=>x.id!==v.id);return route.fulfill({status:204})}return route.fulfill({status:400})}
     if(p.endsWith('/node-limits')&&route.request().method()==='POST'){const v=route.request().postDataJSON();limits[v.name]=v;Object.assign(cyclePeriods[v.name],{reset_day:v.reset_day,cycle_rx:84000000000,cycle_tx:6000000000,cycle_has_samples:true,cycle_start:Date.UTC(2026,10,15)/1000,cycle_end:Date.UTC(2026,11,15)/1000});return route.fulfill({status:204})}
     if(p.endsWith('/management-policy')&&route.request().method()==='POST'){const v=route.request().postDataJSON();management.policies[v.name]=v;management.audit.unshift({at:now,node:v.name,action:'alert_policy_saved'});return route.fulfill({status:204})}
     if(p.endsWith('/storage-policy')&&route.request().method()==='POST'){const v=route.request().postDataJSON();if(v.name){if(v.inherit)delete policy.nodes[v.name];else policy.nodes[v.name]={mode:v.mode,days:v.days}}else policy.global={mode:v.mode,days:v.days,db_limit_mb:v.db_limit_mb,backup_limit_mb:v.backup_limit_mb};return route.fulfill({status:204})}
@@ -35,6 +36,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
     else if(p.endsWith('/traffic'))data=traffic;
     else if(p.endsWith('/uptime'))data=[{hours:24,percent:100,observed_minutes:1440,expected_minutes:1440}];
     else if(p.endsWith('/storage-policy'))data=policy;
+    else if(p.endsWith('/web-backups'))data={enabled:true,entries:webBackups,used_bytes:webBackups.reduce((n,x)=>n+x.bytes,0),limit_bytes:268435456,limit_count:3};
     else if(p.endsWith('/management-policy'))data=management;
     else if(p.endsWith('/agent-operations'))data={available:{},operations:[]};
     else if(p.endsWith('/agent-upgrades'))data={reference:'v0.9.22',enabled:false,nodes:nodes.map(n=>({name:n.name,version:'v0.9.21.1',platform:n.os+' '+n.arch,status:'older',eligible:false})),jobs:[]};
@@ -117,6 +119,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await page.locator('#storage-policy-node').selectOption('n-router');
   await click('[data-storage-mode="minimal"]');await click('#storage-policy-save');await page.waitForFunction(()=>document.getElementById('storage-policy-save').disabled===false);
   assert.equal(policy.nodes['n-router'].mode,'minimal');
+  await page.waitForFunction(()=>!document.getElementById('web-backup-create').disabled);page.once('dialog',d=>d.accept());await click('#web-backup-create');await page.waitForFunction(()=>document.querySelectorAll('.web-backup-row').length===1);assert.equal(webBackups.length,1);await click('.web-backup-row button:first-child');await page.waitForFunction(()=>document.getElementById('web-backup-status').textContent.includes('完整性校验通过'));await checkOverflow('backup list');page.once('dialog',d=>d.accept());await click('.web-backup-row button:last-child');await page.waitForFunction(()=>document.querySelectorAll('.web-backup-row').length===0);assert.equal(webBackups.length,0);
   await click('#storage-table-refresh');await page.locator('.storage-table-row').first().waitFor();
   await click('#storage-daily');await page.locator('.daily-traffic-row').first().waitFor();
   await checkOverflow('storage');await page.screenshot({path:path.join(out,label+'-storage.png'),fullPage:true});
