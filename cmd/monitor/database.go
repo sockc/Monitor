@@ -90,7 +90,8 @@ func openDB(path string)(*sql.DB,error){
 
  return db,nil
 }
-func validNodeToken(ctx context.Context,db *sql.DB,name,token,legacy string)bool{
+type tokenReader interface{QueryRowContext(context.Context,string,...any)*sql.Row}
+func validNodeToken(ctx context.Context,db tokenReader,name,token,legacy string)bool{
  var h string
  err:=db.QueryRowContext(ctx,"SELECT hash FROM agent_tokens WHERE name=?",name).Scan(&h)
  if err==sql.ErrNoRows{return subtle.ConstantTimeCompare([]byte(token),[]byte(legacy))==1}
@@ -113,7 +114,7 @@ func queryHistory(ctx context.Context,db *sql.DB,name string,hours int)([]Point,
 func restoreNodes(s *Store)error{
  rows,err:=s.db.Query("SELECT name,payload FROM samples WHERE (name,ts) IN (SELECT name,MAX(ts) FROM samples GROUP BY name) AND name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED')");if err!=nil{return err};defer rows.Close()
  for rows.Next(){var name,raw string;if err=rows.Scan(&name,&raw);err!=nil{return err};var p Sample;if json.Unmarshal([]byte(raw),&p)==nil{p.Name=name;s.Nodes[name]=Node{Sample:p,LastSeen:p.Timestamp}}}
- if err:=rows.Err();err!=nil{return err}
+ if err:=rows.Err();err!=nil{return err};rows.Close()
  revoked,err:=s.db.Query("SELECT name FROM agent_tokens WHERE hash='REVOKED'");if err!=nil{return err};defer revoked.Close()
  for revoked.Next(){var name string;if err:=revoked.Scan(&name);err!=nil{return err};delete(s.Nodes,name)}
  return revoked.Err()
@@ -227,24 +228,49 @@ type PeriodTraffic struct{
  HasSamples bool `json:"has_samples"`
  ObservedBuckets int `json:"observed_buckets"`
 }
+// One common delta policy for live counters and future aggregation.
+func trafficDelta(old,current Sample,dt int64)(rx,tx uint64,ok bool){
+ if dt<=0||dt>600||current.Uptime<old.Uptime||current.WANInterface!=old.WANInterface||current.WAN6Interface!=old.WAN6Interface{return 0,0,false}
+ if current.RxBytes<old.RxBytes||current.TxBytes<old.TxBytes{return 0,0,false}
+ rx,tx=current.RxBytes-old.RxBytes,current.TxBytes-old.TxBytes
+ if rx>uint64(dt)*3200000000||tx>uint64(dt)*3200000000{return 0,0,false}
+ return rx,tx,true
+}
 func recordTrafficIncrement(db *sql.DB,current Sample)error{
+ ctx:=context.Background()
+ tx,e:=db.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback()
+ if e=recordTrafficIncrementTx(ctx,tx,current);e!=nil{return e}
+ return tx.Commit()
+}
+func recordTrafficIncrementTx(ctx context.Context,txdb *sql.Tx,current Sample)error{
  var raw string;var ts int64
- e:=db.QueryRow("SELECT ts,payload FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1",current.Name).Scan(&ts,&raw)
+ e:=txdb.QueryRowContext(ctx,"SELECT ts,payload FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1",current.Name).Scan(&ts,&raw)
  if e==sql.ErrNoRows{return nil};if e!=nil{return e}
  var old Sample;if json.Unmarshal([]byte(raw),&old)!=nil{return nil}
- dt:=current.Timestamp.Unix()-ts
- if dt<=0||dt>600||current.Uptime<old.Uptime{return nil}
- if current.WANInterface!=old.WANInterface&&(current.WANInterface!=""||old.WANInterface!=""){return nil} // interface switched; reset baseline
- if current.RxBytes<old.RxBytes||current.TxBytes<old.TxBytes{return nil}
- rx,tx:=current.RxBytes-old.RxBytes,current.TxBytes-old.TxBytes
- // Reject implausible spikes (>25.6 Gbit/s sustained over the interval).
- if rx>uint64(dt)*3200000000||tx>uint64(dt)*3200000000{return nil}
- txdb,e:=db.Begin();if e!=nil{return e};defer txdb.Rollback()
+ rx,tx,ok:=trafficDelta(old,current,current.Timestamp.Unix()-ts);if !ok{return nil}
  bucket:=current.Timestamp.Unix()/900*900
- if _,e=txdb.Exec("INSERT INTO traffic_quarter(name,ts,rx,tx) VALUES(?,?,?,?) ON CONFLICT(name,ts) DO UPDATE SET rx=rx+excluded.rx,tx=tx+excluded.tx",current.Name,bucket,rx,tx);e!=nil{return e}
+ if _,e=txdb.ExecContext(ctx,"INSERT INTO traffic_quarter(name,ts,rx,tx) VALUES(?,?,?,?) ON CONFLICT(name,ts) DO UPDATE SET rx=rx+excluded.rx,tx=tx+excluded.tx",current.Name,bucket,rx,tx);e!=nil{return e}
  day:=current.Timestamp.UTC().Format("2006-01-02")
- if _,e=txdb.Exec("INSERT INTO traffic_daily(name,day,rx,tx) VALUES(?,?,?,?) ON CONFLICT(name,day) DO UPDATE SET rx=rx+excluded.rx,tx=tx+excluded.tx",current.Name,day,rx,tx);e!=nil{return e}
- return txdb.Commit()
+ if _,e=txdb.ExecContext(ctx,"INSERT INTO traffic_daily(name,day,rx,tx) VALUES(?,?,?,?) ON CONFLICT(name,day) DO UPDATE SET rx=rx+excluded.rx,tx=tx+excluded.tx",current.Name,day,rx,tx);e!=nil{return e}
+ return nil
+}
+// Token validation, baseline lookup, traffic totals and sample are committed
+// together. A duplicate or older server-second never replaces the baseline.
+func ingestSample(ctx context.Context,db *sql.DB,s Sample,token,legacy string)(accepted,stored bool,err error){
+ tx,e:=db.BeginTx(ctx,nil);if e!=nil{return false,false,e};defer tx.Rollback()
+ if !validNodeToken(ctx,tx,s.Name,token,legacy){return false,false,nil}
+ var latest int64
+ e=tx.QueryRowContext(ctx,"SELECT ts FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1",s.Name).Scan(&latest)
+ if e!=nil&&e!=sql.ErrNoRows{return true,false,e}
+ if e==nil&&s.Timestamp.Unix()<=latest{return true,false,nil}
+ if e=recordTrafficIncrementTx(ctx,tx,s);e!=nil{return true,false,e}
+ b,e:=json.Marshal(s);if e!=nil{return true,false,e}
+ if _,e=tx.ExecContext(ctx,"INSERT INTO samples(name,ts,cpu,memory,disk,payload) VALUES(?,?,?,?,?,?)",s.Name,s.Timestamp.Unix(),s.CPU,s.Memory,s.Disk,string(b));e!=nil{return true,false,e}
+ if s.PublicIP!=""&&s.AutoLocation!=""&&validPublicIP(s.PublicIP){
+  if _,e=tx.ExecContext(ctx,"INSERT INTO node_geo(name,public_ip,auto_location,country_code,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET public_ip=excluded.public_ip,auto_location=excluded.auto_location,country_code=excluded.country_code,updated_at=excluded.updated_at WHERE public_ip<>excluded.public_ip OR auto_location<>excluded.auto_location OR country_code<>excluded.country_code",s.Name,s.PublicIP,s.AutoLocation,s.CountryCode,s.Timestamp.Unix());e!=nil{return true,false,e}
+ }
+ if e=tx.Commit();e!=nil{return true,false,e}
+ return true,true,nil
 }
 func periodTraffic(ctx context.Context,db *sql.DB)(map[string]PeriodTraffic,error){
  cfg,e:=readNodeLimits(ctx,db);if e!=nil{return nil,e}

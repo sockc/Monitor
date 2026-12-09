@@ -145,17 +145,14 @@ func main(){
   var sample Sample
   if e:=json.NewDecoder(r.Body).Decode(&sample);e!=nil{http.Error(w,"invalid JSON",400);return}
   if len(sample.Name)<1||len(sample.Name)>100||sample.CPU<0||sample.CPU>100||sample.Memory<0||sample.Memory>100||sample.Disk<0||sample.Disk>100||sample.CPUCores<0||sample.CPUCores>4096||sample.MemoryUsed>sample.MemoryTotal||sample.DiskUsed>sample.DiskTotal||sample.SwapUsed>sample.SwapTotal||(sample.TemperatureC!=nil&&(*sample.TemperatureC<=0||*sample.TemperatureC>125))||len(sample.WANInterface)>32||len(sample.WAN6Interface)>32||(sample.NetworkRTTMS!=nil&&(*sample.NetworkRTTMS<0||*sample.NetworkRTTMS>5000))||(sample.NetworkFailurePercent!=nil&&(*sample.NetworkFailurePercent<0||*sample.NetworkFailurePercent>100))||(sample.NetworkICMPLossPercent!=nil&&(*sample.NetworkICMPLossPercent<0||*sample.NetworkICMPLossPercent>100))||len(sample.CPUModel)>256||len(sample.AgentVersion)>32||len([]rune(sample.AutoLocation))>140||len(sample.PublicIP)>45||len(sample.CountryCode)>2||len(sample.PublicIPv4)>15||len(sample.PublicIPv6)>45||(sample.PublicIPv4!=""&&!validIPFamily(sample.PublicIPv4,4))||(sample.PublicIPv6!=""&&!validIPFamily(sample.PublicIPv6,6)){http.Error(w,"invalid sample",400);return}
+  // Keep deletion/rebinding and publication of the committed sample ordered.
+  s.Lock();defer s.Unlock()
   sample.Timestamp=time.Now().UTC()
-  if !validNodeToken(r.Context(),s.db,sample.Name,strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "),key){http.Error(w,"unauthorized",401);return}
-  // Only store IP geolocation supplied by the authenticated Agent. A
-  // Cloudflare/Nginx reverse proxy would otherwise appear as the node.
-  if sample.PublicIP!=""&&sample.AutoLocation!=""&&validPublicIP(sample.PublicIP){
-   if _,e:=s.db.ExecContext(r.Context(),"INSERT INTO node_geo(name,public_ip,auto_location,country_code,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET public_ip=excluded.public_ip,auto_location=excluded.auto_location,country_code=excluded.country_code,updated_at=excluded.updated_at WHERE public_ip<>excluded.public_ip OR auto_location<>excluded.auto_location OR country_code<>excluded.country_code",sample.Name,sample.PublicIP,sample.AutoLocation,sample.CountryCode,sample.Timestamp.Unix());e!=nil{log.Printf("geo save: %v",e)}
-  }
-
-  if e:=recordTrafficIncrement(s.db,sample);e!=nil{log.Printf("traffic: %v",e)}
-  if e:=recordSample(s.db,sample);e!=nil{log.Printf("db: %v",e);http.Error(w,"db write failed",500);return}
-  s.Lock();previous,exists:=s.Nodes[sample.Name];node:=Node{Sample:sample,LastSeen:sample.Timestamp};if exists {dt:=sample.Timestamp.Sub(previous.LastSeen).Seconds();if dt>0&&dt<120&&sample.Uptime>=previous.Uptime&&sample.WANInterface==previous.WANInterface {if sample.RxBytes>=previous.RxBytes{node.RxSpeed=float64(sample.RxBytes-previous.RxBytes)/dt};if sample.TxBytes>=previous.TxBytes{node.TxSpeed=float64(sample.TxBytes-previous.TxBytes)/dt};if sample.DiskReadBytes>=previous.DiskReadBytes{node.DiskReadSpeed=float64(sample.DiskReadBytes-previous.DiskReadBytes)/dt};if sample.DiskWriteBytes>=previous.DiskWriteBytes{node.DiskWriteSpeed=float64(sample.DiskWriteBytes-previous.DiskWriteBytes)/dt}}};s.Nodes[sample.Name]=node;s.Unlock()
+  accepted,stored,e:=ingestSample(r.Context(),s.db,sample,strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "),key)
+  if e!=nil{log.Printf("ingest: %v",e);http.Error(w,"db write failed",500);return}
+  if !accepted{http.Error(w,"unauthorized",401);return}
+  if !stored{w.WriteHeader(204);return}
+  previous,exists:=s.Nodes[sample.Name];node:=Node{Sample:sample,LastSeen:sample.Timestamp};if exists {dt:=sample.Timestamp.Sub(previous.LastSeen).Seconds();if dt>0&&dt<120&&sample.Uptime>=previous.Uptime&&sample.WANInterface==previous.WANInterface&&sample.WAN6Interface==previous.WAN6Interface {if rx,tx,ok:=trafficDelta(previous.Sample,sample,sample.Timestamp.Unix()-previous.LastSeen.Unix());ok{node.RxSpeed=float64(rx)/dt;node.TxSpeed=float64(tx)/dt};if sample.DiskReadBytes>=previous.DiskReadBytes{node.DiskReadSpeed=float64(sample.DiskReadBytes-previous.DiskReadBytes)/dt};if sample.DiskWriteBytes>=previous.DiskWriteBytes{node.DiskWriteSpeed=float64(sample.DiskWriteBytes-previous.DiskWriteBytes)/dt}}};s.Nodes[sample.Name]=node
   w.WriteHeader(204)
  })
  authorized:=auth.require
@@ -179,7 +176,7 @@ func main(){
   r.Body=http.MaxBytesReader(w,r.Body,2048);defer r.Body.Close()
   var request struct{Name string `json:"name"`}
   if json.NewDecoder(r.Body).Decode(&request)!=nil||!validNodeName(request.Name){http.Error(w,"invalid node",400);return}
-  s.RLock();_,exists:=s.Nodes[request.Name];s.RUnlock()
+  s.Lock();defer s.Unlock();_,exists:=s.Nodes[request.Name]
   if !exists{http.Error(w,"unknown node",404);return}
   token,e:=rotateNodeCredential(r.Context(),s.db,request.Name)
   if e!=nil{log.Printf("rotate node credential: %v",e);http.Error(w,"rebind failed",500);return}

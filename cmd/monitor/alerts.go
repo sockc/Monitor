@@ -145,6 +145,8 @@ func startAlertLoop(ctx context.Context,s *Store){
   select{case <-ctx.Done():return;case <-ticker.C:}
   cfg:=getAlertSettings(s.db)
   s.RLock();nodes:=make([]Node,0,len(s.Nodes));for _,n:=range s.Nodes{nodes=append(nodes,n)};s.RUnlock()
+  live:=make(map[string]bool,len(nodes));for _,n:=range nodes{live[n.Name]=true}
+  for id:=range states{node,_,_:=strings.Cut(id,"|");if !live[node]{delete(states,id)}}
   now:=time.Now()
   summaries,e:=periodTraffic(ctx,s.db);if e!=nil{continue}
   for _,n:=range nodes{
