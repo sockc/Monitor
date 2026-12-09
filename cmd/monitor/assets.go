@@ -341,7 +341,7 @@ function recordHomeTrends(nodes){
 function homeTrend(n,key){const series=homeTrends.get(n.name)||[];if(!n.online||series.length<2)return '<span class="home-trend-empty">采样中</span>';const points=series.map((v,i)=>(i*100/(series.length-1)).toFixed(1)+','+(22-v[key]*.2).toFixed(1)).join(' ');return '<svg class="home-sparkline" viewBox="0 0 100 24" preserveAspectRatio="none" aria-label="本次浏览实时趋势"><polyline points="'+points+'" fill="none" stroke="currentColor" stroke-width="1.4" vector-effect="non-scaling-stroke"/></svg>'}
 function updateOverviewNetwork(){
  const live=cachedNodes.filter(n=>n.online),sum=(xs,key)=>xs.reduce((v,n)=>v+Math.max(0,Number(n[key])||0),0),covered=cachedNodes.map(n=>trafficPeriods[n.name]).filter(p=>p&&p.has_samples),ratio=cachedNodes.length?live.length/cachedNodes.length*100:0;
- $('overview-rx').textContent=compactSpeed(sum(live,'rx_speed'));$('overview-tx').textContent=compactSpeed(sum(live,'tx_speed'));
+ $('overview-rx').textContent=cachedNodes.length?compactSpeed(sum(live,'rx_speed')):'—';$('overview-tx').textContent=cachedNodes.length?compactSpeed(sum(live,'tx_speed')):'—';
  $('overview-month').textContent=covered.length?planAmountGB((sum(covered,'month_rx')+sum(covered,'month_tx'))/1000000000):'—';
  $('overview-month-coverage').textContent=covered.length+' / '+cachedNodes.length+' 台有统计';$('overview-ratio').textContent=cachedNodes.length?ratio.toFixed(1)+'%':'—';$('overview-ratio-fill').style.width=ratio+'%';
 }
