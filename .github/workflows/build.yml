@@ -43,7 +43,9 @@ jobs:
         run: python3 scripts/test-storage-maintenance.py --large
       - name: Test
         run: go test ./...
-      - name: Race regression (AMD64 runner only)
+      - name: Lightweight resource storage stress and benchmark
+        if: matrix.arch == 'amd64'
+        run: go test -run TestLightweightMultiWindowPressure -v ./cmd/monitor && go test -run '^
         if: matrix.arch == 'amd64'
         run: go test -race ./cmd/monitor ./internal/netprobe
       - name: Build
@@ -80,7 +82,7 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           mkdir -p dist
-          go build -trimpath -ldflags="-s -w -X main.version=v0.9.19.2" -o dist/monitor-openwrt-linux-arm64 ./cmd/monitor-openwrt-agent
+          go build -trimpath -ldflags="-s -w -X main.version=v0.9.19.3" -o dist/monitor-openwrt-linux-arm64 ./cmd/monitor-openwrt-agent
           file dist/monitor-openwrt-linux-arm64
           ls -lh dist/monitor-openwrt-linux-arm64
           test "$(wc -c < dist/monitor-openwrt-linux-arm64)" -le 6291456
@@ -169,16 +171,156 @@ jobs:
           pattern: monitor-*
           path: dist
           merge-multiple: true
-      - name: Publish V0.9.19.2
+      - name: Publish V0.9.19.3
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum monitor-linux-* monitor-openwrt-linux-arm64 monitor-openwrt-agentctl install-openwrt.sh monitor-windows-amd64.exe > SHA256SUMS)
           HEAD_SHA="$(gh api repos/${{ github.repository }}/git/ref/heads/main --jq .object.sha)"
           if [ "$HEAD_SHA" != "${{ github.sha }}" ]; then echo "Skipping outdated run"; exit 0; fi
-          if gh release view v0.9.19.2 --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload v0.9.19.2 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/SHA256SUMS --clobber --repo "${{ github.repository }}"
-            gh release edit v0.9.19.2 --target "${{ github.sha }}" --repo "${{ github.repository }}"
+          if gh release view v0.9.19.3 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v0.9.19.3 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/SHA256SUMS --clobber --repo "${{ github.repository }}"
+            gh release edit v0.9.19.3 --target "${{ github.sha }}" --repo "${{ github.repository }}"
             exit 0
           fi
-          gh release create v0.9.19.2 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/SHA256SUMS --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Monitor V0.9.19.2" --notes "V0.9.19.2: compact raw payload, weighted resource history tiers, preserved traffic ledger, bounded visible backups, large database offline fallback, verified gzip restore and upgrade locking. Historical data changes granularity; older binaries require pre-upgrade backup for full historical compatibility."
+          gh release create v0.9.19.3 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/SHA256SUMS --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Monitor V0.9.19.3" --notes "V0.9.19.3: memory-first minimal/light/full resource history, 5-minute light default, durable traffic and heartbeat coverage, per-node and global retention, soft database and backup budgets, low-disk protection, table page statistics, protected existing history, stress regression. Resource buckets not yet flushed can be lost on hard crashes; traffic remains transactional."
+ -bench BenchmarkResourceStorageModes -benchmem -benchtime=1x ./cmd/monitor
+      - name: Race regression (AMD64 runner only)
+        if: matrix.arch == 'amd64'
+        run: go test -race ./cmd/monitor ./internal/netprobe
+      - name: Build
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.arch }}
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o dist/monitor-linux-${GOARCH} ./cmd/monitor
+          sha256sum dist/* > dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: monitor-linux-${{ matrix.arch }}
+          path: dist/
+
+  build-openwrt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check OpenWrt installer syntax
+        run: |
+          sh -n scripts/install-openwrt.sh
+          sh -n scripts/openwrt-agentctl
+          go test ./cmd/monitor-openwrt-agent
+      - name: Build standalone OpenWrt ARM64 Agent
+        env:
+          GOOS: linux
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w -X main.version=v0.9.19.3" -o dist/monitor-openwrt-linux-arm64 ./cmd/monitor-openwrt-agent
+          file dist/monitor-openwrt-linux-arm64
+          ls -lh dist/monitor-openwrt-linux-arm64
+          test "$(wc -c < dist/monitor-openwrt-linux-arm64)" -le 6291456
+          cp scripts/install-openwrt.sh dist/install-openwrt.sh
+          cp scripts/openwrt-agentctl dist/monitor-openwrt-agentctl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: monitor-openwrt-arm64
+          path: dist/
+
+  build-windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Resolve dependencies
+        run: go mod tidy
+      - name: Validate Windows PowerShell installer
+        shell: pwsh
+        run: |
+          $tok=$null
+          $errList=$null
+          $ast=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/install-windows.ps1'),[ref]$tok,[ref]$errList)
+          if ($errList.Count -gt 0) { $errList | ForEach-Object { Write-Error $_ }; exit 1 }
+      - name: Cross-compile Windows x64 Agent
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o dist/monitor-windows-amd64.exe ./cmd/monitor
+          file dist/monitor-windows-amd64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: monitor-windows-amd64
+          path: dist/
+
+  test-windows-path:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Resolve Go dependencies on Windows
+        run: go mod tidy
+      - name: Native Windows Go tests
+        run: go test ./cmd/monitor ./internal/netprobe
+      - name: Exercise Windows system executables with missing PATH
+        shell: powershell
+        run: |
+          $tokens=$null
+          $errors=$null
+          $ast=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/install-windows.ps1'),[ref]$tokens,[ref]$errors)
+          if ($errors.Count -gt 0) { throw ($errors | Out-String) }
+          $definition=$ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Resolve-WindowsSystemTool'},$true)
+          if (-not $definition) { throw 'Resolver function missing' }
+          . ([scriptblock]::Create($definition.Extent.Text))
+          $originalPath=$env:Path
+          try {
+            $env:Path=''
+            $icacls=Resolve-WindowsSystemTool 'icacls.exe'
+            $sc=Resolve-WindowsSystemTool 'sc.exe'
+            & $icacls $env:TEMP | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'icacls invocation failed' }
+            & $sc query EventLog | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'sc invocation failed' }
+          } finally {
+            $env:Path=$originalPath
+          }
+
+  release:
+    permissions:
+      contents: write
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, build-openwrt, build-windows, test-windows-path]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: monitor-*
+          path: dist
+          merge-multiple: true
+      - name: Publish V0.9.19.3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum monitor-linux-* monitor-openwrt-linux-arm64 monitor-openwrt-agentctl install-openwrt.sh monitor-windows-amd64.exe > SHA256SUMS)
+          HEAD_SHA="$(gh api repos/${{ github.repository }}/git/ref/heads/main --jq .object.sha)"
+          if [ "$HEAD_SHA" != "${{ github.sha }}" ]; then echo "Skipping outdated run"; exit 0; fi
+          if gh release view v0.9.19.3 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v0.9.19.3 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/SHA256SUMS --clobber --repo "${{ github.repository }}"
+            gh release edit v0.9.19.3 --target "${{ github.sha }}" --repo "${{ github.repository }}"
+            exit 0
+          fi
+          gh release create v0.9.19.3 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/SHA256SUMS --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Monitor V0.9.19.3" --notes "V0.9.19.3: compact raw payload, weighted resource history tiers, preserved traffic ledger, bounded visible backups, large database offline fallback, verified gzip restore and upgrade locking. Historical data changes granularity; older binaries require pre-upgrade backup for full historical compatibility."

@@ -36,7 +36,7 @@ func validIPFamily(raw string,family int)bool{
  return false
 }
 
-const monitorVersion="v0.9.19.2"
+const monitorVersion="v0.9.19.3"
 type Sample struct {
  Name string `json:"name"`
  Hostname string `json:"hostname"`
@@ -390,7 +390,7 @@ func main(){
  background.Add(4)
  go func(){defer background.Done();t:=time.NewTicker(15*time.Second);defer t.Stop();for{select{case <-ctx.Done():return;case now:=<-t.C:s.Lock();fc,cancel:=context.WithTimeout(ctx,5*time.Second);if e:=s.resources.flush(fc,s.db,now,false);e!=nil&&ctx.Err()==nil{log.Printf("resource history flush: %v",e)};cancel();s.Unlock()}}}()
  go func(){defer background.Done();startAlertLoop(ctx,s)}()
- // Keep the legacy snapshot interval without rerunning retention every 30s.
+ // Full snapshots are only a compatibility fallback; normal current state is memory-first.
  go func(){defer background.Done();t:=time.NewTicker(5*time.Minute);defer t.Stop();for {
   select {case <-ctx.Done():return;case <-t.C:if e:=s.save();e!=nil{log.Printf("save: %v",e)}}
  }}()

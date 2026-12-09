@@ -64,11 +64,12 @@ type resourceBuffer struct{
  reason string
  path string
  checked time.Time
+ diskProbe func(string)(uint64,uint64,bool)
 }
-func newResourceBuffer(p StoragePolicies,path string)*resourceBuffer{return &resourceBuffer{policies:p,path:path,pending:map[string]*resourceBucket{},latest:map[string]int64{}}}
+func newResourceBuffer(p StoragePolicies,path string)*resourceBuffer{return &resourceBuffer{policies:p,path:path,pending:map[string]*resourceBucket{},latest:map[string]int64{},diskProbe:storageDisk}}
 func (b *resourceBuffer)check(ctx context.Context,db *sql.DB,now time.Time){
  if !b.checked.IsZero()&&now.Sub(b.checked)<30*time.Second{return};b.checked=now
- free,total,known:=storageDisk(filepath.Dir(b.path))
+ free,total,known:=b.diskProbe(filepath.Dir(b.path))
  reason:=""
  if known&&diskLow(free,total){reason="disk_low"}
  var pages,unused,size uint64
@@ -88,8 +89,9 @@ func (b *resourceBuffer)flushOne(ctx context.Context,db *sql.DB,name string)erro
 }
 func (b *resourceBuffer)flush(ctx context.Context,db *sql.DB,now time.Time,all bool)error{
  b.check(ctx,db,now)
- for name,v:=range b.pending{if all||v.ts+v.span<=now.Unix(){if e:=b.flushOne(ctx,db,name);e!=nil{return e}}}
- return nil
+ var first error
+ for name,v:=range b.pending{if all||v.ts+v.span<=now.Unix(){if e:=b.flushOne(ctx,db,name);e!=nil&&first==nil{first=e}}}
+ return first
 }
 func (b *resourceBuffer)add(ctx context.Context,db *sql.DB,s Sample){
  b.check(ctx,db,s.Timestamp)

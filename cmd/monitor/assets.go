@@ -56,7 +56,8 @@ function bindHistoryPoint(canvasId,statusId,kind){
  const show=i=>{
   const points=getPoints();if(i<0||i>=points.length)return;
   setCursor(i);const p=points[i],date=new Date(p.time*1000).toLocaleString();
-  out.textContent=date+' · '+(kind==='detail'?'CPU '+Number(p.cpu).toFixed(1)+'% · 内存 '+Number(p.memory).toFixed(1)+'% · 磁盘 '+Number(p.disk).toFixed(1)+'%':({cpu:'CPU',memory:'内存',disk:'磁盘'})[$('history-metric').value]+' '+Number(p[$('history-metric').value]).toFixed(1)+'%')
+  const metric=k=>({cpu:'CPU',memory:'内存',disk:'磁盘'}[k])+' '+Number(p[k]).toFixed(1)+'%（最低 '+Number(p[k+'_min']??p[k]).toFixed(1)+'%，最高 '+Number(p[k+'_max']??p[k]).toFixed(1)+'%）';
+  out.textContent=date+' · '+(kind==='detail'?['cpu','memory','disk'].map(metric).join(' · '):metric($('history-metric').value))+(p.count?' · '+p.count+' 次采样':'')
  };
  const byPosition=clientX=>{
   const points=getPoints();if(!points.length)return;
@@ -677,7 +678,7 @@ async function refreshStorage(){
  const sel=$('storage-node'),old=sel.value;sel.replaceChildren(...cachedNodes.map(n=>new Option(n.display_name||n.name,n.name)));if(cachedNodes.some(n=>n.name===old))sel.value=old;
  try{const r=await fetch('/api/v1/storage',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const s=await r.json();
  $('storage-status').textContent=s.history_paused?'资源历史暂停：'+({disk_low:'磁盘空间不足',database_budget:'数据库软上限',storage_check_failed:'容量检查失败'}[s.pause_reason]||s.pause_reason):s.low?'警告：Server 磁盘空间不足':'存储状态 · '+new Date().toLocaleTimeString();
- $('storage-values').innerHTML=[['数据库',formatBytes(s.db_bytes)],['数据库软上限',formatBytes(s.db_limit_mb*1048576)],['备份软上限',formatBytes(s.backup_limit_mb*1048576)],['WAL',formatBytes(s.wal_bytes)],['SHM',formatBytes(s.shm_bytes)],['库内可复用空间',formatBytes(s.free_page_bytes)],['磁盘剩余',s.disk_known?formatBytes(s.disk_free)+' / '+formatBytes(s.disk_total):'未知'],['空间回收',s.auto_vacuum===2?'增量回收':'旧库，需离线压缩'],['备份文件',s.backup_bytes==null?'尚无状态，请在 Server 查看':formatBytes(s.backup_bytes)+(s.backup_updated?' · '+s.backup_count+' 份 · '+new Date(s.backup_updated*1000).toLocaleString():'')],['托管备份',s.managed_backup_bytes==null?'未知':formatBytes(s.managed_backup_bytes)],['归档告警数量',s.archived_alerts]].map(x=>detailRow(x[0],x[1])).join('');
+ $('storage-values').innerHTML=[['数据库',formatBytes(s.db_bytes)],['数据库软上限',formatBytes(s.db_limit_mb*1048576)],['备份软上限',formatBytes(s.backup_limit_mb*1048576)+(s.backup_bytes!=null&&s.backup_bytes>s.backup_limit_mb*1048576?'（超额，恢复点优先）':'')],['WAL',formatBytes(s.wal_bytes)],['SHM',formatBytes(s.shm_bytes)],['库内可复用空间',formatBytes(s.free_page_bytes)],['磁盘剩余',s.disk_known?formatBytes(s.disk_free)+' / '+formatBytes(s.disk_total):'未知'],['空间回收',s.auto_vacuum===2?'增量回收':'旧库，需离线压缩'],['备份文件',s.backup_bytes==null?'尚无状态，请在 Server 查看':formatBytes(s.backup_bytes)+(s.backup_updated?' · '+s.backup_count+' 份 · '+new Date(s.backup_updated*1000).toLocaleString():'')],['托管备份',s.managed_backup_bytes==null?'未知':formatBytes(s.managed_backup_bytes)],['归档告警数量',s.archived_alerts]].map(x=>detailRow(x[0],x[1])).join('');
  }catch(e){$('storage-status').textContent='存储状态查询失败：'+e.message}finally{storageBusy=false}
 }
 async function loadDailyStorage(older){
