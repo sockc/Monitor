@@ -101,7 +101,8 @@ func (a *Auth) routes(mux *http.ServeMux){
   newPass:=r.FormValue("new");if len(newPass)<12||len(newPass)>72||bcrypt.CompareHashAndPassword([]byte(current),[]byte(r.FormValue("old")))!=nil{http.Error(w,"旧密码错误或新密码长度无效",400);return}
   hash,e:=bcrypt.GenerateFromPassword([]byte(newPass),bcrypt.DefaultCost);if e!=nil{http.Error(w,"hash error",500);return}
   tx,e:=a.db.Begin();if e!=nil{http.Error(w,"db error",500);return};defer tx.Rollback()
-  if _,e=tx.Exec("UPDATE admin_user SET password_hash=? WHERE id=1",string(hash));e!=nil{http.Error(w,"db error",500);return}
+  result,e:=tx.Exec("UPDATE admin_user SET password_hash=? WHERE id=1 AND password_hash=?",string(hash),current);if e!=nil{http.Error(w,"db error",500);return}
+  if n,e:=result.RowsAffected();e!=nil||n!=1{http.Error(w,"password changed; retry",409);return}
   if _,e=tx.Exec("DELETE FROM admin_sessions");e!=nil{http.Error(w,"db error",500);return}
   if e=tx.Commit();e!=nil{http.Error(w,"db error",500);return}
   http.SetCookie(w,&http.Cookie{Name:"monitor_session",Path:"/",MaxAge:-1,HttpOnly:true,Secure:secure(r),SameSite:http.SameSiteStrictMode})

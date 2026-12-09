@@ -30,4 +30,6 @@ grep -q "systemctl restart monitor-agent.service" scripts/rebind-agent.sh
 ! grep -q "rm -rf /var/lib/monitor" scripts/rebind-agent.sh
 grep -Fq 'if ! systemctl restart "monitor-$MODE.service"; then HEALTH_OK=false; fi' scripts/upgrade.sh
 grep -Fq 'previous binary restored but service restart failed' scripts/upgrade.sh
+grep -Fq 'RESTART_AGENT=true' scripts/upgrade.sh
+grep -Fq 'ROLLBACK_OK=false' scripts/upgrade.sh
 echo "monitorctl command and installation smoke checks passed"

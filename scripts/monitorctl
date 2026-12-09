@@ -82,7 +82,7 @@ upgrade_role(){
  if installed server && installed agent;then
   selected=server
   other=agent
-  note "检测到 Server 和 Agent 共用二进制文件：先备份并升级 Server，然后重启 Agent。"
+  note "检测到 Server 和 Agent 共用二进制文件：备份 Server，并在同一回滚保护内重启运行中的服务。"
  fi
  if [[ "$selected" == server ]];then
   local port="${MONITOR_HEALTH_PORT:-}"
@@ -97,10 +97,7 @@ upgrade_role(){
  else
   MONITOR_VERSION="$VERSION" with_scripts upgrade.sh agent
  fi
- if [[ -n "$other" ]];then
-  systemctl restart monitor-agent.service
-  systemctl is-active --quiet monitor-agent.service || fail "Agent 重启后未运行，请查看日志"
- fi
+
 }
 
 status_role(){

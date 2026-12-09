@@ -132,7 +132,7 @@ func main(){
  if e:=alertSchema(db);e!=nil{log.Fatal(e)}
  if removed,e:=purgeRevokedAlerts(context.Background(),db);e!=nil{log.Fatalf("cleanup revoked-node alerts: %v",e)}else if removed>0{log.Printf("cleaned %d legacy alerts from deleted nodes",removed)}
  if b,e:=os.ReadFile(*file);e==nil{if e=json.Unmarshal(b,&s.Nodes);e!=nil{log.Printf("invalid data file: %v",e)}}
- if e:=restoreNodes(s);e!=nil{log.Printf("restore nodes: %v",e)}
+ if e:=restoreNodes(s);e!=nil{log.Fatalf("restore nodes: %v",e)}
  auth,err:=newAuth(db,admin);if err!=nil{log.Fatal(err)}
  mux:=http.NewServeMux()
  mux.Handle("/static/",staticHandler())
@@ -163,9 +163,10 @@ func main(){
   if !sameOrigin(r){http.Error(w,"origin",403);return}
   // Allocate immutable, cryptographically random IDs server-side.
   // A node's human-facing name is separate metadata and can be changed safely.
+  s.Lock();defer s.Unlock()
   name,secret,e:=createRandomNodeCredential(r.Context(),s.db)
   if e!=nil{log.Printf("create node credential: %v",e);http.Error(w,"create node failed",500);return}
-  s.Lock();s.Nodes[name]=Node{Sample:Sample{Name:name}};s.Unlock()
+  s.Nodes[name]=Node{Sample:Sample{Name:name}}
   w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store")
   json.NewEncoder(w).Encode(map[string]string{"name":name,"token":secret})
  })
@@ -301,16 +302,17 @@ func main(){
   r.Body=http.MaxBytesReader(w,r.Body,65536);defer r.Body.Close()
   var in struct{Action string `json:"action"`;Name string `json:"name"`;Favorite *bool `json:"favorite"`;Names []string `json:"names"`}
   if json.NewDecoder(r.Body).Decode(&in)!=nil{http.Error(w,"invalid input",400);return}
+  s.Lock();defer s.Unlock()
   switch in.Action {
   case "favorite":
    if !validNodeName(in.Name)||in.Favorite==nil{http.Error(w,"invalid favorite",400);return}
-   s.RLock();_,exists:=s.Nodes[in.Name];s.RUnlock()
+   _,exists:=s.Nodes[in.Name]
    if !exists{http.Error(w,"node not found",404);return}
    value:=0;if *in.Favorite{value=1}
    if _,e:=s.db.ExecContext(r.Context(),"INSERT INTO node_favorites(name,favorite) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET favorite=excluded.favorite",in.Name,value);e!=nil{http.Error(w,"database error",500);return}
   case "reorder":
    // Every currently monitored node must be included exactly once.
-   s.RLock();roster:=make(map[string]bool,len(s.Nodes));for name:=range s.Nodes{roster[name]=true};s.RUnlock()
+   roster:=make(map[string]bool,len(s.Nodes));for name:=range s.Nodes{roster[name]=true}
    if len(in.Names)!=len(roster)||len(in.Names)>9999{http.Error(w,"invalid node order",400);return}
    seen:=map[string]bool{}
    for _,name:=range in.Names{if !validNodeName(name)||!roster[name]||seen[name]{http.Error(w,"invalid or duplicate node",400);return};seen[name]=true}
@@ -357,7 +359,7 @@ func main(){
   <-ctx.Done()
   shutdownCtx,cancel:=context.WithTimeout(context.Background(),20*time.Second)
   defer cancel()
-  if err:=srv.Shutdown(shutdownCtx);err!=nil{log.Printf("http shutdown: %v",err)}
+  if err:=srv.Shutdown(shutdownCtx);err!=nil{log.Printf("http shutdown: %v",err);_ = srv.Close()}
   close(shutdownDone)
  }()
  serveErr:=srv.ListenAndServe()
@@ -365,6 +367,7 @@ func main(){
  stop()
  <-shutdownDone
  background.Wait()
+ if e:=s.save();e!=nil{log.Printf("final snapshot: %v",e)}
  if serveErr!=nil&&!errors.Is(serveErr,http.ErrServerClosed){os.Exit(1)}
 }
 var dashboard=template.Must(template.New("dash").Parse(dashboardHTML))

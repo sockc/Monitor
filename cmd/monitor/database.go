@@ -119,9 +119,11 @@ func restoreNodes(s *Store)error{
  rows,err:=s.db.Query("SELECT name,payload FROM samples WHERE (name,ts) IN (SELECT name,MAX(ts) FROM samples GROUP BY name) AND name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED')");if err!=nil{return err};defer rows.Close()
  for rows.Next(){var name,raw string;if err=rows.Scan(&name,&raw);err!=nil{return err};var p Sample;if json.Unmarshal([]byte(raw),&p)==nil{p.Name=name;s.Nodes[name]=Node{Sample:p,LastSeen:p.Timestamp}}}
  if err:=rows.Err();err!=nil{return err};rows.Close()
- revoked,err:=s.db.Query("SELECT name FROM agent_tokens WHERE hash='REVOKED'");if err!=nil{return err};defer revoked.Close()
- for revoked.Next(){var name string;if err:=revoked.Scan(&name);err!=nil{return err};delete(s.Nodes,name)}
- return revoked.Err()
+ tokens,err:=s.db.Query("SELECT name,hash FROM agent_tokens");if err!=nil{return err};defer tokens.Close()
+ for tokens.Next(){var name,hash string;if err:=tokens.Scan(&name,&hash);err!=nil{return err}
+  if hash=="REVOKED"{delete(s.Nodes,name)}else if _,ok:=s.Nodes[name];!ok{s.Nodes[name]=Node{Sample:Sample{Name:name}}}
+ }
+ return tokens.Err()
 }
 
 type TrafficBucket struct {Time int64 `json:"time"`;RX uint64 `json:"rx"`;TX uint64 `json:"tx"`}
@@ -217,7 +219,7 @@ func setNodeLimits(ctx context.Context,db *sql.DB,v NodeLimits)error{
  return e
 }
 func readNodeLimits(ctx context.Context,db *sql.DB)(map[string]NodeLimits,error){
- rows,e:=db.QueryContext(ctx,"SELECT name,timezone,quota_gb,expires_on FROM node_limits");if e!=nil{return nil,e};defer rows.Close()
+ rows,e:=db.QueryContext(ctx,"SELECT name,timezone,quota_gb,expires_on FROM node_limits WHERE name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED')");if e!=nil{return nil,e};defer rows.Close()
  out:=map[string]NodeLimits{}
  for rows.Next(){var v NodeLimits;if e=rows.Scan(&v.Name,&v.Timezone,&v.QuotaGB,&v.ExpiresOn);e!=nil{return nil,e};out[v.Name]=v}
  return out,rows.Err()
@@ -279,7 +281,7 @@ func ingestSample(ctx context.Context,db *sql.DB,s Sample,token,legacy string)(a
 }
 func periodTraffic(ctx context.Context,db *sql.DB)(map[string]PeriodTraffic,error){
  cfg,e:=readNodeLimits(ctx,db);if e!=nil{return nil,e}
- rows,e:=db.QueryContext(ctx,"SELECT DISTINCT name FROM traffic_quarter");if e!=nil{return nil,e}
+ rows,e:=db.QueryContext(ctx,"SELECT DISTINCT name FROM traffic_quarter WHERE name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED')");if e!=nil{return nil,e}
  names:=map[string]bool{};for name:=range cfg{names[name]=true}
  for rows.Next(){var name string;if e=rows.Scan(&name);e!=nil{rows.Close();return nil,e};names[name]=true}
  if e=rows.Err();e!=nil{rows.Close();return nil,e};rows.Close()

@@ -21,7 +21,7 @@ func readCPU()cpuTimes{
  b,e:=os.ReadFile("/proc/stat");if e!=nil{return cpuTimes{}}
  line:=strings.SplitN(string(b),"\n",2)[0];f:=strings.Fields(line);if len(f)<5{return cpuTimes{}}
  var t cpuTimes
- for i,x:=range f[1:]{v,_:=strconv.ParseUint(x,10,64);t.total+=v;if i==3||i==4{t.idle+=v}}
+ for i,x:=range f[1:]{if i>=8{break};v,_:=strconv.ParseUint(x,10,64);t.total+=v;if i==3||i==4{t.idle+=v}}
  return t
 }
 func percent(used,total uint64)float64{if total==0{return 0};return float64(used)*100/float64(total)}
@@ -35,7 +35,7 @@ func collect(name string,prev cpuTimes)(Sample,cpuTimes){
  f,e:=os.Open("/proc/meminfo");if e==nil{
   m:=map[string]uint64{};sc:=bufio.NewScanner(f)
   for sc.Scan(){parts:=strings.Fields(sc.Text());if len(parts)>=2{v,_:=strconv.ParseUint(parts[1],10,64);m[strings.TrimSuffix(parts[0],":")]=v}}
-  f.Close();if m["SwapTotal"]>0{s.SwapTotal=m["SwapTotal"]*1024;s.SwapUsed=(m["SwapTotal"]-m["SwapFree"])*1024};if m["MemTotal"]>0{total:=m["MemTotal"]*1024;available:=m["MemAvailable"]*1024;if available>total{available=total};s.MemoryTotal=total;s.MemoryUsed=total-available;s.Memory=percent(s.MemoryUsed,total)}
+  f.Close();if m["SwapTotal"]>0{s.SwapTotal=m["SwapTotal"]*1024;if m["SwapFree"]<=m["SwapTotal"]{s.SwapUsed=(m["SwapTotal"]-m["SwapFree"])*1024}};if m["MemTotal"]>0{total:=m["MemTotal"]*1024;available:=m["MemAvailable"]*1024;if available>total{available=total};s.MemoryTotal=total;s.MemoryUsed=total-available;s.Memory=percent(s.MemoryUsed,total)}
  }
  var st syscall.Statfs_t
  if syscall.Statfs("/",&st)==nil&&st.Blocks>0{total:=st.Blocks*uint64(st.Bsize);free:=st.Bavail*uint64(st.Bsize);if free>total{free=total};s.DiskTotal=total;s.DiskUsed=total-free;s.Disk=percent(s.DiskUsed,total)}

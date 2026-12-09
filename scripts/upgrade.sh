@@ -19,6 +19,12 @@ install -m 0755 "$T/monitor" /usr/local/bin/monitor.new
 mv -f /usr/local/bin/monitor.new /usr/local/bin/monitor
 HEALTH_OK=true
 if ! systemctl restart "monitor-$MODE.service"; then HEALTH_OK=false; fi
+# Shared binary: include an already-running Agent in the same rollback boundary.
+RESTART_AGENT=false
+if [[ "$MODE" == server ]] && systemctl is-active --quiet monitor-agent.service;then
+ RESTART_AGENT=true
+ if ! systemctl restart monitor-agent.service;then HEALTH_OK=false;fi
+fi
 sleep 3
 if [[ "$MODE" == server ]]; then
  PORT="${MONITOR_HEALTH_PORT:-}"
@@ -31,10 +37,14 @@ if [[ "$MODE" == server ]]; then
  PORT="${PORT:-8090}"
  curl -fsS --max-time 3 "http://127.0.0.1:$PORT/healthz" >/dev/null || HEALTH_OK=false
 fi
+if [[ "$RESTART_AGENT" == true ]] && ! systemctl is-active --quiet monitor-agent.service;then HEALTH_OK=false;fi
 if ! systemctl is-active --quiet "monitor-$MODE.service" || [[ "$HEALTH_OK" != true ]]; then
  install -m 0755 "$T/previous" /usr/local/bin/monitor.rollback
  mv -f /usr/local/bin/monitor.rollback /usr/local/bin/monitor
- if ! systemctl restart "monitor-$MODE.service"; then echo "Upgrade failed; previous binary restored but service restart failed" >&2;exit 1;fi
+ ROLLBACK_OK=true
+ if ! systemctl restart "monitor-$MODE.service"; then ROLLBACK_OK=false;fi
+ if [[ "$RESTART_AGENT" == true ]] && ! systemctl restart monitor-agent.service;then ROLLBACK_OK=false;fi
+ if [[ "$ROLLBACK_OK" != true ]];then echo "Upgrade failed; previous binary restored but service restart failed" >&2;exit 1;fi
  echo "Upgrade failed; binary rolled back" >&2
  exit 1
 fi
