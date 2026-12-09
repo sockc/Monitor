@@ -102,6 +102,17 @@ func(u *upgradeService) poll(ctx context.Context,p upgradePoll,hash string,now i
  if _,e=u.s.db.ExecContext(ctx,"UPDATE agent_upgrade_job SET state=?,worker=?,updated=? WHERE id=? AND state=?",next,worker,now,a.ID,a.State);e!=nil{return nil,e}
  if next!="dispatched"{return nil,nil};a.State=next;a.Updated=now;return &a,nil
 }
+// Verify is read-only: the local worker commits its binary transaction only
+// after the Server observes fresh target-version telemetry. A lost verification
+// response can therefore never mark a subsequently rolled-back job successful.
+func(u *upgradeService) verify(ctx context.Context,p upgradeReceipt,hash string,now int64)error{
+ var target,state,worker,taskHash string;var deadline,updated int64
+ e:=u.s.db.QueryRowContext(ctx,"SELECT target,state,worker,credential_hash,deadline,updated FROM agent_upgrade_job WHERE id=? AND node=?",p.ID,p.Name).Scan(&target,&state,&worker,&taskHash,&deadline,&updated)
+ if e==sql.ErrNoRows{return errUpgradeConflict};if e!=nil{return e}
+ if p.Outcome!="succeeded"||state!="dispatched"||worker!=p.Worker||hash!=taskHash||target!=u.target||now>=deadline{return errUpgradeConflict}
+ n,ok:=u.s.Nodes[p.Name];if !ok||n.AgentVersion!=target||n.LastSeen.Unix()<=updated||now-n.LastSeen.Unix()>45{return errUpgradeConflict}
+ return nil
+}
 func(u *upgradeService) receipt(ctx context.Context,p upgradeReceipt,hash string,now int64)error{
  var a UpgradeJob;var worker,taskHash string
  e:=u.s.db.QueryRowContext(ctx,"SELECT id,node,target,state,created,deadline,updated,worker,credential_hash FROM agent_upgrade_job WHERE id=? AND node=?",p.ID,p.Name).Scan(&a.ID,&a.Node,&a.Target,&a.State,&a.Created,&a.Deadline,&a.Updated,&worker,&taskHash)
@@ -137,6 +148,12 @@ func registerAgentUpgrades(mux *http.ServeMux,s *Store,authorized func(http.Resp
   var p upgradePoll;if !decode(w,r,&p)||!validNodeName(p.Name)||!validInstance(p.Worker){http.Error(w,"invalid poll",400);return}
   s.Lock();defer s.Unlock();hash,ok:=exactOperationCredential(r.Context(),s.db,p.Name,strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "));if !ok{http.Error(w,"unauthorized",401);return}
   a,e:=u.poll(r.Context(),p,hash,time.Now().Unix());if e!=nil{fail(w,e);return};if a==nil{w.Header().Set("Cache-Control","no-store");w.WriteHeader(204);return};write(w,200,a)
+ })
+ mux.HandleFunc("/api/v1/agent-upgrade/verify",func(w http.ResponseWriter,r *http.Request){
+  if r.Method!="POST"{http.Error(w,"method",405);return};if !strings.HasPrefix(r.Header.Get("Authorization"),"Bearer "){http.Error(w,"unauthorized",401);return}
+  var p upgradeReceipt;if !decode(w,r,&p)||!validNodeName(p.Name)||!validInstance(p.Worker)||!validInstance(p.ID){http.Error(w,"invalid verification",400);return}
+  s.Lock();defer s.Unlock();hash,ok:=exactOperationCredential(r.Context(),s.db,p.Name,strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "));if !ok{http.Error(w,"unauthorized",401);return}
+  if e:=u.verify(r.Context(),p,hash,time.Now().Unix());e!=nil{fail(w,e);return};w.Header().Set("Cache-Control","no-store");w.WriteHeader(204)
  })
  mux.HandleFunc("/api/v1/agent-upgrade/receipt",func(w http.ResponseWriter,r *http.Request){
   if r.Method!="POST"{http.Error(w,"method",405);return};if !strings.HasPrefix(r.Header.Get("Authorization"),"Bearer "){http.Error(w,"unauthorized",401);return}
