@@ -580,7 +580,7 @@ async function loadUptime(name){
   root.replaceChildren();
   for(const w of windows){
    const cell=document.createElement('div'),small=document.createElement('small'),strong=document.createElement('strong');
-   small.textContent=({24:'24 小时',168:'7 天',720:'30 天'})[w.hours]||w.hours+' 小时';
+   small.textContent=({24:'24 小时',168:'7 天',720:'30 天',8760:'365 天'})[w.hours]||w.hours+' 小时';
    strong.textContent=w.percent===null?'样本不足':w.percent.toFixed(1)+'%';
    cell.title=w.observed_minutes+' / '+w.expected_minutes+' 分钟有上报';
    cell.append(small,strong);root.append(cell);

@@ -30,7 +30,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
  <div class="section-tabs" id="detail-tabs" role="tablist" aria-label="服务器详情分类"><button type="button" class="detail-tab selected" data-detail-tab="performance" role="tab" aria-selected="true" aria-controls="detail-performance">性能</button><button type="button" class="detail-tab" data-detail-tab="network" role="tab" aria-selected="false" aria-controls="detail-network">网络</button><button type="button" class="detail-tab" data-detail-tab="system" role="tab" aria-selected="false" aria-controls="detail-system">系统</button></div>
  <div class="detail-pane" id="detail-performance" role="tabpanel">
   <div class="detail-metrics" id="detail-metrics"></div>
-  <section class="history-panel ui-panel"><div class="panel-title"><div><h3>历史资源趋势</h3><p class="muted">CPU、内存及磁盘的使用率变化</p></div><select id="detail-hours" aria-label="趋势范围"><option value="24">24 小时</option><option value="168">7 天</option><option value="720">30 天</option></select></div><canvas id="detail-chart" width="900" height="240" aria-label="CPU、内存和磁盘趋势图" tabindex="0"></canvas><div id="detail-point" class="chart-readout" role="status">触摸图表查看各项指标</div><p id="detail-chart-status" class="muted"></p></section>
+  <section class="history-panel ui-panel"><div class="panel-title"><div><h3>历史资源趋势</h3><p class="muted">CPU、内存及磁盘的使用率变化</p></div><select id="detail-hours" aria-label="趋势范围"><option value="24">24 小时</option><option value="168">7 天</option><option value="720">30 天</option><option value="8760">365 天（资源）</option></select></div><canvas id="detail-chart" width="900" height="240" aria-label="CPU、内存和磁盘趋势图" tabindex="0"></canvas><div id="detail-point" class="chart-readout" role="status">触摸图表查看各项指标</div><p id="detail-chart-status" class="muted"></p></section>
  </div>
  <div class="detail-pane" id="detail-network" role="tabpanel" hidden>
   <section class="history-panel ui-panel network-quality-panel">
@@ -156,7 +156,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
  <div class="settings-pane" id="settings-storage" role="tabpanel" hidden>
   <section class="ui-panel"><div class="panel-title"><h3>Server 存储状态</h3><button type="button" id="storage-refresh">刷新</button></div>
   <p id="storage-status" class="muted" role="status">按需加载</p><div id="storage-values" class="detail-data-grid"></div>
-  <p class="field-hint">原始样本 30 天；15 分钟流量 90 天（每日汇总核对一致后归档）；已恢复告警 180 天后保留月汇总。旧库物理压缩请使用 sudo monitorctl db-maintain，Web 不执行停服操作。</p>
+  <p class="field-hint">原始样本 24 小时；资源汇总 1 分钟/7 天、5 分钟/30 天、1 小时/365 天；15 分钟流量 90 天（每日汇总核对一致后归档）；已恢复告警 180 天后保留月汇总。旧库物理压缩请使用 sudo monitorctl db-maintain，Web 不执行停服操作。</p>
   <div class="panel-title"><h3>长期流量（UTC 日汇总）</h3></div><select id="storage-node" aria-label="选择节点"></select><button type="button" id="storage-daily">查询最近 366 条</button><button type="button" id="storage-older">更早记录</button><div id="storage-daily-list" role="status"></div></section>
  </div>
    <div class="settings-pane" id="settings-account" role="tabpanel" hidden>

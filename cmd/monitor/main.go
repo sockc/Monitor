@@ -196,7 +196,7 @@ func main(){
   json.NewEncoder(w).Encode(result)
  })
  mux.HandleFunc("/api/v1/history",func(w http.ResponseWriter,r *http.Request){
-  if !authorized(w,r){return}; name:=r.URL.Query().Get("name");hours,_:=strconv.Atoi(r.URL.Query().Get("hours"));if hours!=24&&hours!=168&&hours!=720{hours=24};if len(name)==0||len(name)>100{http.Error(w,"invalid name",400);return}
+  if !authorized(w,r){return}; name:=r.URL.Query().Get("name");hours,_:=strconv.Atoi(r.URL.Query().Get("hours"));if hours!=24&&hours!=168&&hours!=720&&hours!=8760{hours=24};if len(name)==0||len(name)>100{http.Error(w,"invalid name",400);return}
   points,e:=queryHistory(r.Context(),s.db,name,hours);if e!=nil{http.Error(w,"database error",500);return};w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");json.NewEncoder(w).Encode(points)
  })
  mux.HandleFunc("/api/v1/node-manage",func(w http.ResponseWriter,r *http.Request){

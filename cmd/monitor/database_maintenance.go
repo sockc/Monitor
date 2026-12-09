@@ -58,9 +58,8 @@ func runDatabaseMaintenance(ctx context.Context,db *sql.DB,path string){
  clean:=func()bool{
   cleanCtx,cancel:=context.WithTimeout(ctx,60*time.Second);defer cancel()
   now:=time.Now()
-  removed,err:=pruneOldSamples(cleanCtx,db,now)
-  if err!=nil{if ctx.Err()==nil{log.Printf("database retention failed after %d rows: %v",removed,err)};return false}
-  if removed>0{log.Printf("database retention removed %d expired samples",removed)}
+  if err:=compactHistory(cleanCtx,db,now);err!=nil{if ctx.Err()==nil{log.Printf("history compaction interrupted: %v",err)};return false}
+  var err error
   if err=archiveOldTraffic(cleanCtx,db,now);err!=nil{if ctx.Err()==nil{log.Printf("traffic retention: %v",err)};return false}
   if err=archiveOldAlerts(cleanCtx,db,now);err!=nil{if ctx.Err()==nil{log.Printf("alert retention: %v",err)};return false}
   var mode int
@@ -73,7 +72,7 @@ func runDatabaseMaintenance(ctx context.Context,db *sql.DB,path string){
  }
  // Check oversized WAL immediately, rather than waiting ten minutes.
  checkpointDelay:=10*time.Minute;if !check(){checkpointDelay=time.Minute}
- retentionDelay:=24*time.Hour;if !clean(){retentionDelay=time.Minute}
+ retentionDelay:=time.Hour;if !clean(){retentionDelay=time.Minute}
  checkpointTimer:=time.NewTimer(checkpointDelay);defer checkpointTimer.Stop()
  retentionTimer:=time.NewTimer(retentionDelay);defer retentionTimer.Stop()
  storageTicker:=time.NewTicker(time.Minute);defer storageTicker.Stop()
@@ -85,7 +84,7 @@ func runDatabaseMaintenance(ctx context.Context,db *sql.DB,path string){
   case <-checkpointTimer.C:
    delay:=10*time.Minute;if !check(){delay=time.Minute};checkpointTimer.Reset(delay)
   case <-retentionTimer.C:
-   delay:=24*time.Hour;if !clean(){delay=time.Minute};retentionTimer.Reset(delay)
+   delay:=time.Hour;if !clean(){delay=time.Minute};retentionTimer.Reset(delay)
   case <-storageTicker.C:checkStorageAlert(ctx,db,path,&diskState)
   }
  }
