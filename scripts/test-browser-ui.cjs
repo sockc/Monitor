@@ -35,6 +35,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
     else if(p.endsWith('/uptime'))data=[{hours:24,percent:100,observed_minutes:1440,expected_minutes:1440}];
     else if(p.endsWith('/storage-policy'))data=policy;
     else if(p.endsWith('/management-policy'))data=management;
+    else if(p.endsWith('/agent-operations'))data={available:{},operations:[]};
     else if(p.endsWith('/storage-tables'))data=[{name:'samples',bytes:87000000},{name:'history_rollup',bytes:15000000}];
     else if(p.endsWith('/traffic-daily'))data=[{day:'2026-12-09',rx:1000,tx:2000}];
     else if(p.endsWith('/storage'))data=storage;
@@ -101,7 +102,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await click('[data-view="alerts"]');await page.locator('.event-item').first().waitFor();await checkOverflow('alerts');
   await click('[data-view="settings"]');await click('[data-settings-tab="nodes"]');await page.locator('#node-cost-summary .storage-kpi').first().waitFor();assert.equal(await page.locator('.row-group').count(),0);assert.match(await page.locator('#node-cost-summary').innerText(),/80.00 USD/);await checkOverflow('node management');
   await click('[data-settings-tab="management"]');await page.waitForFunction(()=>!document.getElementById('management-save').disabled);await page.locator('#management-node').selectOption('n-router');await page.locator('#management-override').check();await page.locator('#management-cpu').fill('75');await page.locator('#management-save').click();await page.waitForFunction(()=>document.getElementById('management-status').textContent.includes('已保存'));assert.equal(management.policies['n-router'].cpu_threshold,75);
-  await checkOverflow('node policy');await page.screenshot({path:path.join(out,label+'-node-policy.png'),fullPage:true});
+  await page.waitForFunction(()=>document.getElementById('agent-op-availability').textContent.includes('不可用'));assert.equal(await page.locator('#agent-op-restart').isDisabled(),true);await checkOverflow('node policy');await page.screenshot({path:path.join(out,label+'-node-policy.png'),fullPage:true});
   await page.locator('#management-node').selectOption('n-online');assert.equal(await page.locator('#management-override').isChecked(),false);await click('[data-settings-tab="storage"]');
   await page.waitForFunction(()=>document.querySelectorAll('#storage-kpis .storage-kpi').length===4&&!document.getElementById('storage-policy-save').disabled);
   await click('[data-storage-mode="full"]');assert.equal(await page.locator('#storage-days').inputValue(),'365');

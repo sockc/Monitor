@@ -189,6 +189,7 @@ func revokeNode(ctx context.Context,db *sql.DB,name string)error{
  tx,err:=db.BeginTx(ctx,nil);if err!=nil{return err};defer tx.Rollback()
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash",name,"REVOKED");err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM alert_events WHERE node=?",name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE agent_operation SET state='cancelled',updated=? WHERE node=? AND state IN ('queued','dispatched')",time.Now().Unix(),name);err!=nil{return err}
  return tx.Commit()
 }
 func removeNode(ctx context.Context,db *sql.DB,name string)error{
@@ -214,6 +215,7 @@ func removeNode(ctx context.Context,db *sql.DB,name string)error{
  // A deleted node must never leave active or recovered alarms behind.
  if _,err=tx.ExecContext(ctx,"DELETE FROM alert_events WHERE node=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash",name,"REVOKED");err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE agent_operation SET state='cancelled',updated=? WHERE node=? AND state IN ('queued','dispatched')",time.Now().Unix(),name);err!=nil{return err}
  return tx.Commit()
 }
 func renameNode(ctx context.Context,db *sql.DB,old,new string)error{

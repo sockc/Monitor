@@ -115,7 +115,7 @@ bindHistoryPoint('history-chart','history-point','history');
 bindHistoryPoint('detail-chart','detail-point','detail');
 async function drawHistory(){if(document.hidden||$('view-statistics').hidden)return;const ticket=++historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value,metricValue=$('history-metric').value;if(!name)return;try{const r=await fetch('/api/v1/history?name='+encodeURIComponent(name)+'&hours='+encodeURIComponent($('history-hours').value));if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('history-metric').value!==metricValue||$('view-statistics').hidden)return;historyChartPoints=data;historyChartCursor=-1;$('history-legend').dataset.metric=metricValue;$('history-point').textContent=data.length?'触摸或移动到曲线上查看具体数值':'当前时间段没有监控采样';paintResourceChart($('history-chart'),data,[metricValue],hours);$('history-status').textContent=data.length+' 个采样区间';drawTraffic()}catch(e){if(ticket===historyFetchSequence){historyChartPoints=[];paintResourceChart($('history-chart'),[],[metricValue],hours);$('history-point').textContent='历史数据暂不可用';$('history-status').textContent='历史数据获取失败：'+e.message}}}
 ['history-name','history-hours','history-metric'].forEach(k=>document.addEventListener('change',e=>{if(e.target.id===k){historyChartPoints=[];historyChartCursor=-1;paintResourceChart($('history-chart'),[],[$('history-metric').value],$('history-hours').value);$('history-point').textContent='正在读取历史数据…';$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren();drawHistory()}}));async function drawTraffic(){if(document.hidden||$('view-statistics').hidden)return;const ticket=historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value;if(!name)return;try{const r=await fetch('/api/v1/traffic?name='+encodeURIComponent(name)+'&hours='+(hours==='8760'?'720':hours));if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('view-statistics').hidden)return;$('traffic-summary').textContent=hours==='8760'?'365天资源趋势 · 流量仅查询最近30天':'统计范围内的采样增量';$('traffic-kpis').innerHTML=storageKPI('接收流量',formatBytes(d.rx),'下载')+storageKPI('发送流量',formatBytes(d.tx),'上传')+storageKPI('合计',formatBytes(d.rx+d.tx),'接收 + 发送');const shown=d.buckets.slice(-24),max=Math.max(1,...shown.map(b=>b.rx+b.tx));$('traffic-bars').innerHTML=shown.length?shown.map(b=>'<div class="item traffic-row"><span>'+esc(new Date(b.time*1000).toLocaleString())+'</span><div class="traffic-stack" aria-label="'+esc('接收 '+formatBytes(b.rx)+'，发送 '+formatBytes(b.tx))+'"><i style="width:'+(b.rx/max*100)+'%"></i><i style="width:'+(b.tx/max*100)+'%"></i></div><strong>'+formatBytes(b.rx+b.tx)+'</strong></div>').join(''):'<p class="muted">当前范围没有流量记录</p>'}catch(e){if(ticket===historyFetchSequence&&$('history-name').value===name){$('traffic-summary').textContent='流量查询失败：'+e.message;$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren()}}}
-function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage'){refreshStorage();loadStoragePolicy()}if(tab==='management')loadManagementPolicy();if(tab==='nodes'&&typeof renderNodeCosts==='function'&&cachedNodes.length)renderNodeCosts(cachedNodes)}
+function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage'){refreshStorage();loadStoragePolicy()}if(tab==='management'){loadManagementPolicy();loadAgentOperations();}if(tab==='nodes'&&typeof renderNodeCosts==='function'&&cachedNodes.length)renderNodeCosts(cachedNodes)}
 document.querySelectorAll('.settings-tab').forEach(b=>b.addEventListener('click',()=>switchSettingsTab(b.dataset.settingsTab)));
 function toggleAddPanel(show){switchView('settings');switchSettingsTab('nodes');$('add-panel').hidden=!show;if(show){$('server-url').value=$('server-url').value||(location.origin.startsWith('https://')?location.origin:'');$('add-panel').scrollIntoView({behavior:'smooth',block:'nearest'})}}
 $('add-node').addEventListener('click',()=>toggleAddPanel(true));
@@ -820,5 +820,34 @@ $('management-form').addEventListener('submit',async e=>{
  catch(e){$('management-status').textContent='保存失败：'+e.message}
  finally{managementBusy=false;$('management-save').disabled=!managementData||!$('management-node').value;$('management-refresh').disabled=false}
 });
+
+
+let agentOpData=null,agentOpBusy=false;
+const opLabels={queued:'等待领取',dispatched:'已下发，等待新进程连接',reconnected:'新进程已连接',expired:'未领取已过期',unknown:'结果未知，不自动重试',cancelled:'已取消'};
+function renderAgentOperationAvailability(){
+ const name=$('agent-op-node').value,available=Boolean(agentOpData&&agentOpData.available[name]);
+ const latest=(agentOpData?.operations||[]).find(a=>a.node===name),cooldown=latest&&Date.now()/1000-latest.created<180;
+ $('agent-op-availability').textContent=!available?'不可用：需在线、专属令牌及本地启用远程重启':cooldown?'操作冷却中，最近任务：'+(opLabels[latest.state]||latest.state):'支持 Linux Agent 重启';
+ $('agent-op-restart').disabled=agentOpBusy||!available||Boolean(cooldown);
+}
+async function loadAgentOperations(){
+ if(agentOpBusy||$('settings-management').hidden)return;agentOpBusy=true;$('agent-op-refresh').disabled=true;$('agent-op-restart').disabled=true;
+ try{const r=await fetch('/api/v1/agent-operations',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);agentOpData=await r.json();
+ const sel=$('agent-op-node'),old=sel.value;sel.replaceChildren(...cachedNodes.map(n=>new Option(n.display_name||n.name,n.name)));if(cachedNodes.some(n=>n.name===old))sel.value=old;
+ const root=$('agent-op-history');root.replaceChildren();for(const a of agentOpData.operations||[]){const d=document.createElement('div');const n=cachedNodes.find(x=>x.name===a.node);d.textContent=new Date(a.created*1000).toLocaleString()+' · '+(n?.display_name||a.node)+' · 重启 Agent · '+(opLabels[a.state]||a.state);root.append(d)}if(!root.childNodes.length)root.textContent='暂无远程操作记录';
+ }catch(e){agentOpData=null;$('agent-op-status').textContent='读取操作状态失败：'+e.message}
+ finally{agentOpBusy=false;$('agent-op-refresh').disabled=false;renderAgentOperationAvailability()}
+}
+$('agent-op-refresh').addEventListener('click',loadAgentOperations);
+$('agent-op-node').addEventListener('change',renderAgentOperationAvailability);
+$('agent-op-restart').addEventListener('click',async()=>{
+ if(agentOpBusy||$('agent-op-restart').disabled)return;const name=$('agent-op-node').value,n=cachedNodes.find(x=>x.name===name);
+ if(!confirm('仅重启 '+(n?.display_name||name)+' 的 Monitor Agent，监控可能短暂中断；不重启服务器。确定继续？'))return;
+ agentOpBusy=true;$('agent-op-restart').disabled=true;
+ try{const r=await fetch('/api/v1/agent-operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,action:'restart'})});if(!r.ok)throw Error('HTTP '+r.status);$('agent-op-status').textContent='已提交，等待节点领取；请查看操作记录'}
+ catch(e){$('agent-op-status').textContent='提交失败或结果未知：'+e.message+'；刷新状态确认，勿重复提交'}
+ finally{agentOpBusy=false;await loadAgentOperations()}
+});
+setInterval(()=>{if(!document.hidden&&!$('view-settings').hidden&&!$('settings-management').hidden)loadAgentOperations()},15000);
 
 refresh();alertsLoad();loadNodeLimits();refreshPeriods();startPolling();`
