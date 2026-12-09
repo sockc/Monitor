@@ -148,7 +148,7 @@ func startAlertLoop(ctx context.Context,s *Store){
   live:=make(map[string]bool,len(nodes));for _,n:=range nodes{live[n.Name]=true}
   for id:=range states{node,_,_:=strings.Cut(id,"|");if !live[node]{delete(states,id)}}
   now:=time.Now()
-  summaries,e:=periodTraffic(ctx,s.db);if e!=nil{continue}
+  summaries,e:=s.periodCache.get(ctx,s.db);if e!=nil{continue}
   for _,n:=range nodes{
    if n.LastSeen.IsZero(){continue}
    tests:=[]struct{kind string;bad bool;duration time.Duration}{

@@ -78,7 +78,7 @@ type Sample struct {
  Timestamp time.Time `json:"timestamp"`
 }
 type Node struct { Sample; LastSeen time.Time `json:"last_seen"`; RxSpeed float64 `json:"rx_speed"`; TxSpeed float64 `json:"tx_speed"`;DiskReadSpeed float64 `json:"disk_read_speed"`;DiskWriteSpeed float64 `json:"disk_write_speed"` }
-type Store struct { sync.RWMutex; Nodes map[string]Node `json:"nodes"`; file string; db *sql.DB }
+type Store struct { sync.RWMutex; Nodes map[string]Node `json:"nodes"`; file string; db *sql.DB; periodCache periodSummaryCache }
 func (s *Store) save() error {
  s.RLock(); b,e:=json.MarshalIndent(s.Nodes,"","  ");s.RUnlock();if e!=nil{return e}
  if e=os.MkdirAll(filepath.Dir(s.file),0700);e!=nil{return e}
@@ -208,7 +208,7 @@ func main(){
  case "revoke":
    if e:=revokeNode(r.Context(),s.db,x.Name);e!=nil{http.Error(w,e.Error(),500);return};delete(s.Nodes,x.Name)
  default:http.Error(w,"invalid action",400);return
- };w.WriteHeader(204)
+ };s.periodCache.invalidate();w.WriteHeader(204)
  })
  mux.HandleFunc("/api/v1/node-metadata",func(w http.ResponseWriter,r *http.Request){
  if !authorized(w,r){return}
@@ -237,7 +237,7 @@ func main(){
  }
  if in.SortOrder!=nil&&(*in.SortOrder<0||*in.SortOrder>9999){http.Error(w,"sort order must be 0..9999",400);return}
  if (in.QuotaGB==nil)!=(in.ExpiresOn==nil){http.Error(w,"quota and expiry must be supplied together",400);return}
- s.RLock();_,found:=s.Nodes[in.Name];s.RUnlock();if !found{http.Error(w,"unknown node",404);return}
+ s.Lock();defer s.Unlock();_,found:=s.Nodes[in.Name];if !found{http.Error(w,"unknown node",404);return}
  tx,e:=s.db.BeginTx(r.Context(),nil);if e!=nil{http.Error(w,"database error",500);return};defer tx.Rollback()
  if _,e=tx.ExecContext(r.Context(),"INSERT INTO node_metadata(name,display_name,group_name,location,notes) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET display_name=excluded.display_name,group_name=excluded.group_name,location=excluded.location,notes=excluded.notes",in.Name,in.DisplayName,in.Group,in.Location,in.Notes);e!=nil{http.Error(w,"database error",500);return}
  if in.SortOrder!=nil{if _,e=tx.ExecContext(r.Context(),"UPDATE node_metadata SET sort_order=? WHERE name=?",*in.SortOrder,in.Name);e!=nil{http.Error(w,"database error",500);return}}
@@ -256,6 +256,7 @@ func main(){
   if e!=nil{http.Error(w,"database error",500);return}
  }
  if e=tx.Commit();e!=nil{http.Error(w,"database error",500);return}
+ s.periodCache.invalidate()
  w.WriteHeader(http.StatusNoContent)
  })
  mux.HandleFunc("/api/v1/node-limits",func(w http.ResponseWriter,r *http.Request){
@@ -268,13 +269,14 @@ func main(){
   r.Body=http.MaxBytesReader(w,r.Body,4096);defer r.Body.Close()
   var v NodeLimits
   if json.NewDecoder(r.Body).Decode(&v)!=nil||!validNodeLimits(v){http.Error(w,"invalid timezone, quota or expiry",400);return}
-  s.RLock();_,ok:=s.Nodes[v.Name];s.RUnlock();if !ok{http.Error(w,"unknown node",404);return}
+  s.Lock();defer s.Unlock();_,ok:=s.Nodes[v.Name];if !ok{http.Error(w,"unknown node",404);return}
   if e:=setNodeLimits(r.Context(),s.db,v);e!=nil{http.Error(w,"database error",500);return}
+  s.periodCache.invalidate()
   w.WriteHeader(http.StatusNoContent)
  })
  mux.HandleFunc("/api/v1/traffic-summary",func(w http.ResponseWriter,r *http.Request){
  if !authorized(w,r){return}
- sums,e:=periodTraffic(r.Context(),s.db);if e!=nil{http.Error(w,"database error",500);return}
+ sums,e:=s.periodCache.get(r.Context(),s.db);if e!=nil{http.Error(w,"database error",500);return}
  w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");json.NewEncoder(w).Encode(sums)
  })
  mux.HandleFunc("/api/v1/traffic",func(w http.ResponseWriter,r *http.Request){

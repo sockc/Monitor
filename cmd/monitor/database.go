@@ -13,6 +13,7 @@ import (
  "path/filepath"
  "sort"
  "strings"
+ "sync"
  "time"
 )
 // NodeProfile stores optional plan information shown in the dashboard.
@@ -230,7 +231,7 @@ type PeriodTraffic struct{
 }
 // One common delta policy for live counters and future aggregation.
 func trafficDelta(old,current Sample,dt int64)(rx,tx uint64,ok bool){
- if dt<=0||dt>600||current.Uptime<old.Uptime||current.WANInterface!=old.WANInterface||current.WAN6Interface!=old.WAN6Interface{return 0,0,false}
+ if dt<=0||dt>600||current.WANInterface=="unavailable"||old.WANInterface=="unavailable"||current.Uptime<old.Uptime||current.WANInterface!=old.WANInterface||current.WAN6Interface!=old.WAN6Interface{return 0,0,false}
  if current.RxBytes<old.RxBytes||current.TxBytes<old.TxBytes{return 0,0,false}
  rx,tx=current.RxBytes-old.RxBytes,current.TxBytes-old.TxBytes
  if rx>uint64(dt)*3200000000||tx>uint64(dt)*3200000000{return 0,0,false}
@@ -287,11 +288,25 @@ func periodTraffic(ctx context.Context,db *sql.DB)(map[string]PeriodTraffic,erro
   startMonth:=time.Date(local.Year(),local.Month(),1,0,0,0,0,loc).Unix()
   nextMonth:=time.Date(local.Year(),local.Month()+1,1,0,0,0,0,loc).Unix()
   p:=PeriodTraffic{Timezone:v.Timezone,QuotaGB:v.QuotaGB,ExpiresOn:v.ExpiresOn}
-  var rx,tx uint64
-  e=db.QueryRowContext(ctx,"SELECT COALESCE(SUM(rx),0),COALESCE(SUM(tx),0),COUNT(*) FROM traffic_quarter WHERE name=? AND ts>=? AND ts<?",name,startMonth,nextMonth).Scan(&rx,&tx,&p.ObservedBuckets)
-  if e!=nil{return nil,e};p.MonthRX=rx;p.MonthTX=tx;p.HasSamples=p.ObservedBuckets>0
-  if e=db.QueryRowContext(ctx,"SELECT COALESCE(SUM(rx),0),COALESCE(SUM(tx),0) FROM traffic_quarter WHERE name=? AND ts>=? AND ts<?",name,startToday,nextMonth).Scan(&p.TodayRX,&p.TodayTX);e!=nil{return nil,e}
+  e=db.QueryRowContext(ctx,"SELECT COALESCE(SUM(rx),0),COALESCE(SUM(tx),0),COUNT(*),COALESCE(SUM(CASE WHEN ts>=? THEN rx ELSE 0 END),0),COALESCE(SUM(CASE WHEN ts>=? THEN tx ELSE 0 END),0) FROM traffic_quarter WHERE name=? AND ts>=? AND ts<?",startToday,startToday,name,startMonth,nextMonth).Scan(&p.MonthRX,&p.MonthTX,&p.ObservedBuckets,&p.TodayRX,&p.TodayTX)
+  if e!=nil{return nil,e};p.HasSamples=p.ObservedBuckets>0
   out[name]=p
  }
  return out,nil
 }
+
+// Share recent summaries between dashboard clients and the alert loop.
+// Returned maps are read-only; replace instead of mutating cached maps.
+type periodSummaryCache struct{
+ mu sync.Mutex
+ until time.Time
+ data map[string]PeriodTraffic
+}
+func(c *periodSummaryCache)get(ctx context.Context,db *sql.DB)(map[string]PeriodTraffic,error){
+ c.mu.Lock();defer c.mu.Unlock()
+ if err:=ctx.Err();err!=nil{return nil,err}
+ if time.Now().Before(c.until)&&c.data!=nil{return c.data,nil}
+ data,err:=periodTraffic(ctx,db);if err!=nil{return nil,err}
+ c.data=data;c.until=time.Now().Add(8*time.Second);return data,nil
+}
+func(c *periodSummaryCache)invalidate(){c.mu.Lock();c.until=time.Time{};c.mu.Unlock()}

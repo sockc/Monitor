@@ -51,21 +51,32 @@ func runAgentContext(parent context.Context,server,name,token string,interval ti
    select{case <-parent.Done():timer.Stop();return;case <-timer.C:}
   }
  }()}
- send:=func(){
+ send:=func()bool{
   sample,next:=collect(name,prev);prev=next;sample.AgentVersion=monitorVersion
   mu.RLock();snapshot:=current;mu.RUnlock()
   sample.PublicIP=snapshot.geo.IP;sample.AutoLocation=snapshot.geo.Location;sample.CountryCode=snapshot.geo.CountryCode
   sample.PublicIPv4=snapshot.ipv4;sample.PublicIPv6=snapshot.ipv6
   quality:=probe.Snapshot();sample.NetworkRTTMS=quality.RTTMS;sample.NetworkFailurePercent=quality.FailurePercent;sample.NetworkICMPLossPercent=quality.ICMPLossPercent;sample.NetworkCheckedAt=quality.CheckedAt
-  b,e:=json.Marshal(sample);if e!=nil{return}
+  b,e:=json.Marshal(sample);if e!=nil{return false}
   ctx,cancel:=context.WithTimeout(parent,10*time.Second);defer cancel()
-  req,e:=http.NewRequestWithContext(ctx,"POST",strings.TrimRight(server,"/")+"/api/v1/ingest",bytes.NewReader(b));if e!=nil{log.Print(e);return}
+  req,e:=http.NewRequestWithContext(ctx,"POST",strings.TrimRight(server,"/")+"/api/v1/ingest",bytes.NewReader(b));if e!=nil{log.Print(e);return false}
   req.Header.Set("Authorization","Bearer "+token);req.Header.Set("Content-Type","application/json")
-  resp,e:=client.Do(req);if e!=nil{log.Printf("report: %v",e);return};defer resp.Body.Close();io.Copy(io.Discard,io.LimitReader(resp.Body,1024))
-  if resp.StatusCode!=204{log.Printf("server rejected sample: HTTP %d",resp.StatusCode)}
+  resp,e:=client.Do(req);if e!=nil{if parent.Err()==nil{log.Printf("report: %v",e)};return false};defer resp.Body.Close();io.Copy(io.Discard,io.LimitReader(resp.Body,1024))
+  if resp.StatusCode!=204{log.Printf("server rejected sample: HTTP %d",resp.StatusCode);return false};return true
  }
- log.Printf("agent %s started",name);send()
- ticker:=time.NewTicker(interval);defer ticker.Stop();for {select {case <-parent.Done():return;case <-ticker.C:send()}}
+ log.Printf("agent %s started",name)
+ failures:=0
+ for parent.Err()==nil{
+  if send(){if failures>0{log.Printf("connection recovered after %d failed reports",failures)};failures=0}else{if failures<30{failures++}}
+  timer:=time.NewTimer(reportDelay(interval,failures))
+  select{case <-parent.Done():timer.Stop();return;case <-timer.C:}
+ }
+}
+func reportDelay(interval time.Duration,failures int)time.Duration{
+ max:=120*time.Second;if interval>max{max=interval}
+ delay:=interval
+ for i:=1;i<failures&&delay<max;i++{if delay>max/2{return max};delay*=2}
+ return delay
 }
 
 type agentGeo struct{IP string;Location string;CountryCode string}
