@@ -32,7 +32,7 @@ func Endpoint(server string) (string,error) {
 func Measure(ctx context.Context,address string, attempts int, dial func(context.Context,string,string)(net.Conn,error)) Result {
  if attempts<1 {attempts=1};if attempts>5{attempts=5}
  out:=Result{CheckedAt:time.Now().Unix()}
- successes:=0;var total float64
+ successes,completed:=0,0;var total float64
  for i:=0;i<attempts;i++ {
   if ctx.Err()!=nil{break}
   sub,cancel:=context.WithTimeout(ctx,1200*time.Millisecond)
@@ -40,13 +40,17 @@ func Measure(ctx context.Context,address string, attempts int, dial func(context
   conn,err:=dial(sub,"tcp",address)
   elapsed:=time.Since(start).Seconds()*1000
   cancel()
-  if err==nil{
+  // Cancellation of the sampler is not a network failure.
+  if ctx.Err()!=nil{if conn!=nil{conn.Close()};break}
+  completed++
+  if err==nil&&conn!=nil{
    conn.Close()
    total+=elapsed
    successes++
   }
  }
- failure:=float64(attempts-successes)*100/float64(attempts)
+ if completed==0{return Result{}}
+ failure:=float64(completed-successes)*100/float64(completed)
  out.FailurePercent=&failure
  if successes>0 {rtt:=math.Round(total/float64(successes)*10)/10;out.RTTMS=&rtt}
  return out
@@ -65,7 +69,9 @@ func (s *Sampler) Start(ctx context.Context,server string) {
   ticker:=time.NewTicker(60*time.Second);defer ticker.Stop()
   for {
    result:=Measure(ctx,address,3,dialer.DialContext)
+   if ctx.Err()!=nil{return}
    result.ICMPLossPercent=measureICMP(ctx,server)
+   if ctx.Err()!=nil{return}
    s.mu.Lock();s.result=result;s.mu.Unlock()
    select {case <-ctx.Done():return;case <-ticker.C:}
   }

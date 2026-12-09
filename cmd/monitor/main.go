@@ -343,12 +343,14 @@ func main(){
  })
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
  defer stop()
- go startAlertLoop(s)
+ var background sync.WaitGroup
+ background.Add(3)
+ go func(){defer background.Done();startAlertLoop(ctx,s)}()
  // Keep the legacy snapshot interval without rerunning retention every 30s.
- go func(){t:=time.NewTicker(30*time.Second);defer t.Stop();for {
+ go func(){defer background.Done();t:=time.NewTicker(30*time.Second);defer t.Stop();for {
   select {case <-ctx.Done():return;case <-t.C:if e:=s.save();e!=nil{log.Printf("save: %v",e)}}
  }}()
- go runDatabaseMaintenance(ctx,s.db,*dbpath)
+ go func(){defer background.Done();runDatabaseMaintenance(ctx,s.db,*dbpath)}()
  log.Printf("Monitor %s server listening on %s (%s)",runtime.Version(),*listen,*file)
  srv:=&http.Server{Addr:*listen,Handler:mux,ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second}
  shutdownDone:=make(chan struct{})
@@ -363,6 +365,7 @@ func main(){
  if serveErr!=nil&&!errors.Is(serveErr,http.ErrServerClosed){log.Printf("server: %v",serveErr)}
  stop()
  <-shutdownDone
+ background.Wait()
  if serveErr!=nil&&!errors.Is(serveErr,http.ErrServerClosed){os.Exit(1)}
 }
 var dashboard=template.Must(template.New("dash").Parse(dashboardHTML))

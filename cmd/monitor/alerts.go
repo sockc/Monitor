@@ -6,7 +6,9 @@ import (
  "database/sql"
  "encoding/json"
  "errors"
+ "log"
  "net"
+ "net/netip"
  "net/http"
  "net/url"
   "strings"
@@ -74,18 +76,50 @@ func readAlerts(ctx context.Context,db *sql.DB)(AlertResponse,error){
 func validWebhook(raw string)bool{
  u,e:=url.Parse(raw);if e!=nil||u.Scheme!="https"||u.User!=nil||u.Hostname()==""||u.Fragment!=""{return false}
  // Block literal loopback/private destinations. DNS is re-checked at delivery time.
- if ip:=net.ParseIP(u.Hostname());ip!=nil{return ip.IsGlobalUnicast()&&!ip.IsPrivate()}
+ if ip:=net.ParseIP(u.Hostname());ip!=nil{return publicWebhookIP(ip)}
  return !strings.EqualFold(u.Hostname(),"localhost")&&!strings.HasSuffix(strings.ToLower(u.Hostname()),".local")
 }
-func deliverWebhook(target,node,kind,status string){
- if target==""{return}
- ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
+// Resolve and validate every address at connection time, then dial the
+// validated numeric address directly. Do not allow a proxy to bypass this check.
+func publicWebhookIP(ip net.IP)bool{
+ a,ok:=netip.AddrFromSlice(ip);if !ok{return false};a=a.Unmap()
+ if !a.IsGlobalUnicast()||a.IsPrivate(){return false}
+ for _,p:=range []netip.Prefix{
+  netip.MustParsePrefix("0.0.0.0/8"),netip.MustParsePrefix("100.64.0.0/10"),
+  netip.MustParsePrefix("192.0.0.0/24"),netip.MustParsePrefix("198.18.0.0/15"),
+  netip.MustParsePrefix("240.0.0.0/4"),netip.MustParsePrefix("64:ff9b::/96"),
+  netip.MustParsePrefix("64:ff9b:1::/48"),netip.MustParsePrefix("2002::/16"),
+ }{if p.Contains(a){return false}}
+ return true
+}
+func webhookDial(ctx context.Context,network,address string)(net.Conn,error){
+ host,port,err:=net.SplitHostPort(address);if err!=nil{return nil,err}
+ ips,err:=net.DefaultResolver.LookupIPAddr(ctx,host);if err!=nil{return nil,err}
+ if len(ips)==0{return nil,errors.New("no webhook address")}
+ for _,ip:=range ips{if ip.Zone!=""||!publicWebhookIP(ip.IP){return nil,errors.New("non-public webhook address")}}
+ dialer:=&net.Dialer{Timeout:3*time.Second}
+ var last error
+ for _,ip:=range ips{
+  conn,e:=dialer.DialContext(ctx,network,net.JoinHostPort(ip.IP.String(),port))
+  if e==nil{return conn,nil};last=e
+ }
+ return nil,last
+}
+func deliverWebhook(parent context.Context,target,node,kind,status string){
+ if target==""||!validWebhook(target){return}
+ ctx,cancel:=context.WithTimeout(parent,5*time.Second);defer cancel()
  b,_:=json.Marshal(map[string]string{"node":node,"event":kind,"status":status})
  req,e:=http.NewRequestWithContext(ctx,"POST",target,bytes.NewReader(b));if e!=nil{return}
  req.Header.Set("Content-Type","application/json")
  // Outbound webhook is opt-in; redirect disabled.
- client:=&http.Client{Timeout:5*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return errors.New("redirect forbidden")}}
- res,e:=client.Do(req);if e==nil{res.Body.Close()}
+ transport:=&http.Transport{Proxy:nil,DialContext:webhookDial,TLSHandshakeTimeout:3*time.Second,DisableKeepAlives:true}
+ defer transport.CloseIdleConnections()
+ client:=&http.Client{Transport:transport,Timeout:5*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return errors.New("redirect forbidden")}}
+ res,e:=client.Do(req)
+ // Errors may contain credential-bearing webhook URLs. Never log the URL.
+ if e!=nil{if parent.Err()==nil{log.Print("webhook delivery failed")};return}
+ defer res.Body.Close()
+ if res.StatusCode<200||res.StatusCode>=300{log.Printf("webhook delivery HTTP %d",res.StatusCode)}
 }
 type conditionState struct{since time.Time;active bool}
 func expirationKind(expires,zone string,now time.Time)string{
@@ -104,15 +138,15 @@ func quotaKind(p PeriodTraffic)string{
  switch{case used>=quota:return "quota_100";case used>=quota*0.9:return "quota_90";case used>=quota*0.8:return "quota_80";default:return ""}
 }
 
-func startAlertLoop(s *Store){
- if e:=alertSchema(s.db);e!=nil{return}
+func startAlertLoop(ctx context.Context,s *Store){
  states:=map[string]conditionState{}
  ticker:=time.NewTicker(10*time.Second);defer ticker.Stop()
- for range ticker.C {
+ for {
+  select{case <-ctx.Done():return;case <-ticker.C:}
   cfg:=getAlertSettings(s.db)
   s.RLock();nodes:=make([]Node,0,len(s.Nodes));for _,n:=range s.Nodes{nodes=append(nodes,n)};s.RUnlock()
   now:=time.Now()
-  summaries,e:=periodTraffic(context.Background(),s.db);if e!=nil{continue}
+  summaries,e:=periodTraffic(ctx,s.db);if e!=nil{continue}
   for _,n:=range nodes{
    if n.LastSeen.IsZero(){continue}
    tests:=[]struct{kind string;bad bool;duration time.Duration}{
@@ -134,12 +168,12 @@ func startAlertLoop(s *Store){
     if t.bad{
      if st.since.IsZero(){st.since=now}
      if !st.active&&now.Sub(st.since)>=t.duration{
-      if inserted,e:=insertActiveAlert(s.db,n.Name,t.kind,now.Unix());e==nil&&inserted{st.active=true;go deliverWebhook(cfg.Webhook,n.Name,t.kind,"firing")}
+      if inserted,e:=insertActiveAlert(s.db,n.Name,t.kind,now.Unix());e==nil&&inserted{st.active=true;go deliverWebhook(ctx,cfg.Webhook,n.Name,t.kind,"firing")}
      }
     } else {
      st.since=time.Time{}
      if st.active{
-      if result,e:=s.db.Exec("UPDATE alert_events SET end=? WHERE node=? AND kind=? AND end=0",now.Unix(),n.Name,t.kind);e==nil{if changed,_:=result.RowsAffected();changed>0{go deliverWebhook(cfg.Webhook,n.Name,t.kind,"resolved")};st.active=false}
+      if result,e:=s.db.Exec("UPDATE alert_events SET end=? WHERE node=? AND kind=? AND end=0",now.Unix(),n.Name,t.kind);e==nil{if changed,_:=result.RowsAffected();changed>0{go deliverWebhook(ctx,cfg.Webhook,n.Name,t.kind,"resolved")};st.active=false}
      }
     }
     states[id]=st

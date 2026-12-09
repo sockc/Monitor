@@ -35,17 +35,20 @@ func runAgentContext(parent context.Context,server,name,token string,interval ti
  // Avoid delaying the five-second metrics loop on slow or broken IPv6 routes.
  if geoEnabled||ipEnabled{go func(){
   for {
+   if parent.Err()!=nil{return}
    mu.RLock();next:=current;mu.RUnlock()
    if geoEnabled {
-    if discovered,err:=lookupAgentGeo(client);err==nil{next.geo=discovered}else{log.Printf("auto location: %v",err)}
+    if discovered,err:=lookupAgentGeoContext(parent,client);err==nil{next.geo=discovered}else{log.Printf("auto location: %v",err)}
    }
    if ipEnabled {
     next.ipv4="";next.ipv6=""
-    if ip,err:=lookupOutboundIP("4");err==nil{next.ipv4=ip}else{log.Printf("IPv4 outbound detection: %v",err)}
-    if ip,err:=lookupOutboundIP("6");err==nil{next.ipv6=ip}else{log.Printf("IPv6 outbound detection: %v",err)}
+    if ip,err:=lookupOutboundIPContext(parent,"4");err==nil{next.ipv4=ip}else{log.Printf("IPv4 outbound detection: %v",err)}
+    if ip,err:=lookupOutboundIPContext(parent,"6");err==nil{next.ipv6=ip}else{log.Printf("IPv6 outbound detection: %v",err)}
    }
+   if parent.Err()!=nil{return}
    mu.Lock();current=next;mu.Unlock()
-   time.Sleep(12*time.Hour)
+   timer:=time.NewTimer(12*time.Hour)
+   select{case <-parent.Done():timer.Stop();return;case <-timer.C:}
   }
  }()}
  send:=func(){
@@ -69,8 +72,9 @@ type agentGeo struct{IP string;Location string;CountryCode string}
 // The agent reports its own egress address, never the reverse proxy IP.
 // Keep provider use infrequent and optional, and do not block monitoring for
 // longer than the HTTP timeout when the lookup fails.
-func lookupAgentGeo(c *http.Client)(agentGeo,error){
- ctx,cancel:=context.WithTimeout(context.Background(),4*time.Second);defer cancel()
+func lookupAgentGeo(c *http.Client)(agentGeo,error){return lookupAgentGeoContext(context.Background(),c)}
+func lookupAgentGeoContext(parent context.Context,c *http.Client)(agentGeo,error){
+ ctx,cancel:=context.WithTimeout(parent,4*time.Second);defer cancel()
  req,err:=http.NewRequestWithContext(ctx,http.MethodGet,"https://ipwho.is/?lang=zh-CN",nil);if err!=nil{return agentGeo{},err}
  req.Header.Set("User-Agent","Monitor-Agent/"+monitorVersion)
  resp,err:=c.Do(req);if err!=nil{return agentGeo{},err};defer resp.Body.Close()
@@ -107,14 +111,16 @@ func outboundIPClient(family string)*http.Client{
 }
 // A successful IPv4/IPv6-specific HTTPS request confirms outbound access.
 // Failure is treated as unknown, not proof the VPS lacks that IP family.
-func lookupOutboundIP(family string)(string,error){
+func lookupOutboundIP(family string)(string,error){return lookupOutboundIPContext(context.Background(),family)}
+func lookupOutboundIPContext(parent context.Context,family string)(string,error){
  client:=outboundIPClient(family)
  defer client.CloseIdleConnections()
- return lookupIPFamily(client,family)
+ return lookupIPFamilyContext(parent,client,family)
 }
-func lookupIPFamily(c *http.Client,family string)(string,error){
+func lookupIPFamily(c *http.Client,family string)(string,error){return lookupIPFamilyContext(context.Background(),c,family)}
+func lookupIPFamilyContext(parent context.Context,c *http.Client,family string)(string,error){
  if family!="4"&&family!="6"{return "",fmt.Errorf("unknown IP family")}
- ctx,cancel:=context.WithTimeout(context.Background(),4*time.Second);defer cancel()
+ ctx,cancel:=context.WithTimeout(parent,4*time.Second);defer cancel()
  url:="https://api"+family+".ipify.org"
  req,err:=http.NewRequestWithContext(ctx,http.MethodGet,url,nil);if err!=nil{return "",err}
  req.Header.Set("User-Agent","Monitor-Agent/"+monitorVersion)
