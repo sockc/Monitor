@@ -59,6 +59,7 @@ func runDatabaseMaintenance(ctx context.Context,db *sql.DB,path string){
   cleanCtx,cancel:=context.WithTimeout(ctx,60*time.Second);defer cancel()
   now:=time.Now()
   if err:=compactHistory(cleanCtx,db,now);err!=nil{if ctx.Err()==nil{log.Printf("history compaction interrupted: %v",err)};return false}
+  if err:=compactNewResources(cleanCtx,db,now);err!=nil{if ctx.Err()==nil{log.Printf("resource retention: %v",err)};return false}
   var err error
   if err=archiveOldTraffic(cleanCtx,db,now);err!=nil{if ctx.Err()==nil{log.Printf("traffic retention: %v",err)};return false}
   if err=archiveOldAlerts(cleanCtx,db,now);err!=nil{if ctx.Err()==nil{log.Printf("alert retention: %v",err)};return false}

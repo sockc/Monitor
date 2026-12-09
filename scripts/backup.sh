@@ -38,11 +38,20 @@ def backups(directory):
         st=e.stat(follow_symlinks=False)
         result.append((st.st_mtime,e.name,st.st_size))
     return sorted(result,reverse=True)
-def prune(directory,now):
+def total_bytes(directory):
+    return sum(e.stat(follow_symlinks=False).st_size for e in os.scandir(directory) if e.is_file(follow_symlinks=False))
+def prune(directory,now,budget_mb):
+    # Preserve three newest managed recovery points, and all manual files.
     for i,(mtime,name,size) in enumerate(backups(directory)):
         if i>=3 and (i>=7 or now-mtime>30*86400):
             os.unlink(os.path.join(directory,name))
             print("Expired backup removed:",name)
+    budget=budget_mb*1024*1024
+    for mtime,name,size in reversed(backups(directory)[3:]):
+        if total_bytes(directory)<=budget:break
+        os.unlink(os.path.join(directory,name));print("Backup budget cleanup:",name)
+    if total_bytes(directory)>budget:
+        print("Backup soft limit exceeded; protected recovery points or manual files retained",flush=True)
 def cleanup_partials(directory):
     # Only known Monitor-generated partial names. Preserve recent files and
     # refuse cleanup if lsof is absent or a file is open.
@@ -61,7 +70,7 @@ def publish_status(directory):
     fd,tmp=tempfile.mkstemp(prefix=".backup-status-",dir=os.path.dirname(database))
     try:
         with os.fdopen(fd,"w") as f:
-            json.dump({"bytes":sum(x[2] for x in entries),"count":len(entries),"updated":int(datetime.datetime.now(datetime.timezone.utc).timestamp())},f)
+            json.dump({"bytes":sum(x[2] for x in entries),"total_bytes":total_bytes(directory),"count":len(entries),"updated":int(datetime.datetime.now(datetime.timezone.utc).timestamp())},f)
             f.flush();os.fsync(f.fileno());os.fchmod(f.fileno(),0o644)
         os.replace(tmp,os.path.join(os.path.dirname(database),"backup-status.json"))
     finally:
@@ -109,6 +118,10 @@ with os.fdopen(lock,"w") as guard:
         print("Backup copied; checking SQLite integrity",flush=True)
         dst.set_progress_handler(lambda: int(time.monotonic()-started>=limit),10000)
         if dst.execute("PRAGMA quick_check").fetchall()!=[("ok",)]:raise RuntimeError("backup quick_check failed")
+        budget_mb=512
+        if dst.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='storage_policy'").fetchone():
+            row=dst.execute("SELECT backup_limit_mb FROM storage_policy WHERE id=1").fetchone()
+            if row and isinstance(row[0],int) and 32<=row[0]<=1048576:budget_mb=row[0]
         dst.close();dst=None
         if src:src.close();src=None
         os.chmod(partial,0o600)
@@ -134,7 +147,7 @@ with os.fdopen(lock,"w") as guard:
         finally:os.close(dfd)
         print("Backup saved to",output)
         if managed:
-            prune(dest,datetime.datetime.now(datetime.timezone.utc).timestamp())
+            prune(dest,datetime.datetime.now(datetime.timezone.utc).timestamp(),budget_mb)
             cleanup_partials(dest)
             publish_status(dest)
     except Exception:

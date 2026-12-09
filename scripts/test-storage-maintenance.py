@@ -60,3 +60,19 @@ if "--large" in sys.argv:
         assert c.execute("SELECT COUNT(*) FROM history").fetchone()==(2200,)
         assert c.execute("SELECT secret FROM account").fetchone()==("keep",);c.close()
         print("PASS >2 GiB database backup and gzip restore",db.stat().st_size,files[0].stat().st_size,"seconds",round(time.monotonic()-started,2))
+
+# Budget rotation never removes protected/manual recovery points.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp);db=root/"monitor.db";dest=root/"backup";dest.mkdir()
+    c=sqlite3.connect(db);c.execute("CREATE TABLE storage_policy(id INTEGER PRIMARY KEY,backup_limit_mb INTEGER)");c.execute("INSERT INTO storage_policy VALUES(1,32)");c.commit();c.close()
+    manual=dest/"monitor-safe-manual.db";manual.write_bytes(b"keep")
+    for i in range(5):
+        f=dest/("monitor-202612%02d-000000.db"%(i+1))
+        with f.open("wb") as out:out.truncate(20*1024*1024)
+        os.utime(f,(time.time()-500+i,time.time()-500+i))
+    code=embedded("backup.sh").replace('managed=os.path.abspath(dest)=="/var/backups/monitor"','managed=True')
+    subprocess.run([sys.executable,"-c",code,str(db),str(dest)],check=True)
+    managed=[p for p in dest.glob("monitor-*.db") if p!=manual]
+    assert len(managed)==3 and manual.read_bytes()==b"keep"
+    status=json.loads((root/"backup-status.json").read_text());assert status["count"]==3 and status["total_bytes"]>status["bytes"]
+print("PASS backup budget, manual preservation and protected three recovery points")

@@ -1,6 +1,6 @@
 package main
 
-import("context";"database/sql";"os";"path/filepath";"time";"log";"fmt";"encoding/json")
+import("context";"database/sql";"os";"path/filepath";"time";"log";"fmt";"encoding/json";"net/url";"strings";"runtime")
 
 const storageAlertKind="storage_low"
 type storageStatus struct{
@@ -17,6 +17,11 @@ type storageStatus struct{
  BackupBytes *uint64 `json:"backup_bytes"`
  BackupCount int `json:"backup_count"`
  BackupUpdated int64 `json:"backup_updated"`
+ HistoryPaused bool `json:"history_paused"`
+ PauseReason string `json:"pause_reason"`
+ DBLimitMB int `json:"db_limit_mb"`
+ BackupLimitMB int `json:"backup_limit_mb"`
+ ManagedBackupBytes *uint64 `json:"managed_backup_bytes"`
 }
 func fileBytes(path string)uint64{st,e:=os.Stat(path);if e!=nil||st.Size()<0{return 0};return uint64(st.Size())}
 func diskLow(free,total uint64)bool{return total>0&&(free<1<<30||float64(free)/float64(total)<0.05)}
@@ -34,7 +39,7 @@ func readStorageStatus(ctx context.Context,db *sql.DB,path string)(storageStatus
   for _,entry:=range entries{if entry.Type().IsRegular(){st,e:=entry.Info();if e!=nil{ok=false;break};total+=uint64(st.Size())}}
   if ok{s.BackupBytes=&total}
  }
- if s.BackupBytes==nil{if raw,e:=os.ReadFile(filepath.Join(filepath.Dir(path),"backup-status.json"));e==nil&&len(raw)<4096{var summary struct{Bytes uint64 `json:"bytes"`;Count int `json:"count"`;Updated int64 `json:"updated"`};if json.Unmarshal(raw,&summary)==nil{s.BackupBytes=&summary.Bytes;s.BackupCount=summary.Count;s.BackupUpdated=summary.Updated}}}
+ if s.BackupBytes==nil{if raw,e:=os.ReadFile(filepath.Join(filepath.Dir(path),"backup-status.json"));e==nil&&len(raw)<4096{var summary struct{Bytes uint64 `json:"bytes"`;TotalBytes *uint64 `json:"total_bytes"`;Count int `json:"count"`;Updated int64 `json:"updated"`};if json.Unmarshal(raw,&summary)==nil{s.BackupBytes=&summary.Bytes;if summary.TotalBytes!=nil{s.BackupBytes=summary.TotalBytes};s.ManagedBackupBytes=&summary.Bytes;s.BackupCount=summary.Count;s.BackupUpdated=summary.Updated}}}
  return s,nil
 }
 type dailyTrafficRow struct{Day string `json:"day"`;RX uint64 `json:"rx"`;TX uint64 `json:"tx"`}
@@ -62,4 +67,16 @@ func checkStorageAlert(parent context.Context,db *sql.DB,path string,state *disk
   if active>0{if _,e=db.ExecContext(ctx,"UPDATE alert_events SET end=? WHERE node='' AND kind=? AND end=0",time.Now().Unix(),storageAlertKind);e==nil{cfg:=getAlertSettings(db);go deliverWebhook(parent,cfg.Webhook,"Monitor Server",storageAlertKind,"resolved");log.Print("storage recovered")}}
   if e==nil{state.notified=false}
  }
+}
+
+// dbstat measures real B-tree pages, including unused bytes within those
+// pages. No fabricated estimates if the SQLite build lacks dbstat.
+type storageTable struct{Name string `json:"name"`;Bytes uint64 `json:"bytes"`}
+func readStorageTables(ctx context.Context,path string)([]storageTable,error){
+ abs,e:=filepath.Abs(path);if e!=nil{return nil,e}
+ abs=filepath.ToSlash(abs);if runtime.GOOS=="windows"&&!strings.HasPrefix(abs,"/"){abs="/"+abs}
+ u:=url.URL{Scheme:"file",Path:abs,RawQuery:"mode=ro"}
+ db,e:=sql.Open("sqlite",u.String());if e!=nil{return nil,e};defer db.Close();db.SetMaxOpenConns(1)
+ rows,e:=db.QueryContext(ctx,`SELECT COALESCE(s.tbl_name,d.name) AS table_name,SUM(d.pgsize) FROM dbstat d LEFT JOIN sqlite_schema s ON s.name=d.name GROUP BY table_name ORDER BY SUM(d.pgsize) DESC`);if e!=nil{return nil,e};defer rows.Close()
+ out:=[]storageTable{};for rows.Next(){var v storageTable;if e=rows.Scan(&v.Name,&v.Bytes);e!=nil{return nil,e};out=append(out,v)};return out,rows.Err()
 }

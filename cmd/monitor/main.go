@@ -36,7 +36,7 @@ func validIPFamily(raw string,family int)bool{
  return false
 }
 
-const monitorVersion="v0.9.19.2"
+const monitorVersion="v0.9.19.3"
 type Sample struct {
  Name string `json:"name"`
  Hostname string `json:"hostname"`
@@ -78,7 +78,7 @@ type Sample struct {
  Timestamp time.Time `json:"timestamp"`
 }
 type Node struct { Sample; LastSeen time.Time `json:"last_seen"`; RxSpeed float64 `json:"rx_speed"`; TxSpeed float64 `json:"tx_speed"`;DiskReadSpeed float64 `json:"disk_read_speed"`;DiskWriteSpeed float64 `json:"disk_write_speed"` }
-type Store struct { sync.RWMutex; Nodes map[string]Node `json:"nodes"`; file string; db *sql.DB; periodCache periodSummaryCache }
+type Store struct { sync.RWMutex; Nodes map[string]Node `json:"nodes"`; file string; db *sql.DB; periodCache periodSummaryCache; resources *resourceBuffer }
 func (s *Store) save() error {
  s.RLock(); b,e:=json.MarshalIndent(s.Nodes,"","  ");s.RUnlock();if e!=nil{return e}
  if e=os.MkdirAll(filepath.Dir(s.file),0700);e!=nil{return e}
@@ -135,6 +135,8 @@ func main(){
  if removed,e:=purgeRevokedAlerts(context.Background(),db);e!=nil{log.Fatalf("cleanup revoked-node alerts: %v",e)}else if removed>0{log.Printf("cleaned %d legacy alerts from deleted nodes",removed)}
  if b,e:=os.ReadFile(*file);e==nil{if e=json.Unmarshal(b,&s.Nodes);e!=nil{log.Printf("invalid data file: %v",e)}}
  if e:=restoreNodes(s);e!=nil{log.Fatalf("restore nodes: %v",e)}
+ policies,e:=readStoragePolicies(context.Background(),db);if e!=nil{log.Fatalf("storage policy: %v",e)};s.resources=newResourceBuffer(policies,*dbpath)
+ s.resources.check(context.Background(),db,time.Now())
  auth,err:=newAuth(db,admin);if err!=nil{log.Fatal(err)}
  mux:=http.NewServeMux()
  mux.Handle("/static/",staticHandler())
@@ -150,7 +152,7 @@ func main(){
   // Keep deletion/rebinding and publication of the committed sample ordered.
   s.Lock();defer s.Unlock()
   sample.Timestamp=time.Now().UTC()
-  accepted,stored,e:=ingestSample(r.Context(),s.db,sample,strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "),key)
+  accepted,stored,e:=s.resources.ingest(r.Context(),s.db,sample,strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "),key)
   if e!=nil{log.Printf("ingest: %v",e);http.Error(w,"db write failed",500);return}
   if !accepted{http.Error(w,"unauthorized",401);return}
   if !stored{w.WriteHeader(204);return}
@@ -207,9 +209,9 @@ func main(){
  s.Lock();defer s.Unlock();
  switch x.Action {
  case "delete":
-   if e:=removeNode(r.Context(),s.db,x.Name);e!=nil{http.Error(w,e.Error(),500);return};delete(s.Nodes,x.Name)
+   if e:=removeNode(r.Context(),s.db,x.Name);e!=nil{http.Error(w,e.Error(),500);return};delete(s.Nodes,x.Name);delete(s.resources.pending,x.Name);delete(s.resources.latest,x.Name);delete(s.resources.policies.Nodes,x.Name)
  case "revoke":
-   if e:=revokeNode(r.Context(),s.db,x.Name);e!=nil{http.Error(w,e.Error(),500);return};delete(s.Nodes,x.Name)
+   if e:=revokeNode(r.Context(),s.db,x.Name);e!=nil{http.Error(w,e.Error(),500);return};delete(s.Nodes,x.Name);delete(s.resources.pending,x.Name);delete(s.resources.latest,x.Name)
  default:http.Error(w,"invalid action",400);return
  };s.periodCache.invalidate();w.WriteHeader(204)
  })
@@ -281,7 +283,32 @@ func main(){
   if !authorized(w,r){return};if r.Method!="GET"{http.Error(w,"method",405);return}
   ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
   info,e:=readStorageStatus(ctx,s.db,*dbpath);if e!=nil{http.Error(w,"storage status unavailable",503);return}
+  s.RLock();info.HistoryPaused=s.resources.paused;info.PauseReason=s.resources.reason;info.DBLimitMB=s.resources.policies.Global.DBLimitMB;info.BackupLimitMB=s.resources.policies.Global.BackupLimitMB;s.RUnlock()
   w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");json.NewEncoder(w).Encode(info)
+ })
+ mux.HandleFunc("/api/v1/storage-policy",func(w http.ResponseWriter,r *http.Request){
+  if !authorized(w,r){return}
+  if r.Method=="GET"{
+   s.RLock();defer s.RUnlock()
+   w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store")
+   json.NewEncoder(w).Encode(s.resources.policies);return
+  }
+  if r.Method!="POST"{http.Error(w,"method",405);return}
+  if !sameOrigin(r){http.Error(w,"origin",403);return}
+  r.Body=http.MaxBytesReader(w,r.Body,4096);defer r.Body.Close()
+  var v storagePolicyUpdate;dec:=json.NewDecoder(r.Body);dec.DisallowUnknownFields()
+  if dec.Decode(&v)!=nil{http.Error(w,"invalid storage policy",400);return}
+  if v.Name==""{if v.Inherit||!validStoragePolicy(StoragePolicy{v.Mode,v.Days,v.DBLimitMB,v.BackupLimitMB}){http.Error(w,"invalid global storage policy",400);return}}else if !validNodeName(v.Name)||(!v.Inherit&&!validHistoryPolicy(v.Mode,v.Days)){http.Error(w,"invalid node storage policy",400);return}
+  s.Lock();defer s.Unlock()
+  if v.Name!=""{if _,ok:=s.Nodes[v.Name];!ok{http.Error(w,"unknown node",404);return}}
+  if e:=s.resources.update(r.Context(),s.db,v);e!=nil{log.Printf("storage policy update: %v",e);http.Error(w,"storage policy update failed",503);return}
+  w.WriteHeader(204)
+ })
+ mux.HandleFunc("/api/v1/storage-tables",func(w http.ResponseWriter,r *http.Request){
+  if !authorized(w,r){return};if r.Method!="GET"{http.Error(w,"method",405);return}
+  ctx,cancel:=context.WithTimeout(r.Context(),4*time.Second);defer cancel()
+  rows,e:=readStorageTables(ctx,*dbpath);if e!=nil{log.Printf("storage tables: %v",e);http.Error(w,"table statistics unavailable",503);return}
+  w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");json.NewEncoder(w).Encode(rows)
  })
  mux.HandleFunc("/api/v1/traffic-daily",func(w http.ResponseWriter,r *http.Request){
   if !authorized(w,r){return};if r.Method!="GET"{http.Error(w,"method",405);return}
@@ -360,10 +387,11 @@ func main(){
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
  defer stop()
  var background sync.WaitGroup
- background.Add(3)
+ background.Add(4)
+ go func(){defer background.Done();t:=time.NewTicker(15*time.Second);defer t.Stop();for{select{case <-ctx.Done():return;case now:=<-t.C:s.Lock();fc,cancel:=context.WithTimeout(ctx,5*time.Second);if e:=s.resources.flush(fc,s.db,now,false);e!=nil&&ctx.Err()==nil{log.Printf("resource history flush: %v",e)};cancel();s.Unlock()}}}()
  go func(){defer background.Done();startAlertLoop(ctx,s)}()
- // Keep the legacy snapshot interval without rerunning retention every 30s.
- go func(){defer background.Done();t:=time.NewTicker(30*time.Second);defer t.Stop();for {
+ // Full snapshots are only a compatibility fallback; normal current state is memory-first.
+ go func(){defer background.Done();t:=time.NewTicker(5*time.Minute);defer t.Stop();for {
   select {case <-ctx.Done():return;case <-t.C:if e:=s.save();e!=nil{log.Printf("save: %v",e)}}
  }}()
  go func(){defer background.Done();runDatabaseMaintenance(ctx,s.db,*dbpath)}()
@@ -382,6 +410,7 @@ func main(){
  stop()
  <-shutdownDone
  background.Wait()
+ s.Lock();fc,cancel:=context.WithTimeout(context.Background(),10*time.Second);if e:=s.resources.flush(fc,s.db,time.Now(),true);e!=nil{log.Printf("final optional resource flush: %v",e)};cancel();s.Unlock()
  if e:=s.save();e!=nil{log.Printf("final snapshot: %v",e)}
  if serveErr!=nil&&!errors.Is(serveErr,http.ErrServerClosed){os.Exit(1)}
 }

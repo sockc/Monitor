@@ -18,7 +18,7 @@ type UptimeWindow struct {
 
 func queryUptime(ctx context.Context, db *sql.DB, name string, now time.Time)([]UptimeWindow,error){
  var first sql.NullInt64
- if err:=db.QueryRowContext(ctx,"SELECT MIN(ts) FROM samples WHERE name=?",name).Scan(&first);err!=nil{return nil,err}
+ if err:=db.QueryRowContext(ctx,"SELECT MIN(ts) FROM (SELECT MIN(ts) AS ts FROM samples WHERE name=? UNION ALL SELECT MIN(ts) FROM heartbeat_minutes WHERE name=?)",name,name).Scan(&first);err!=nil{return nil,err}
  out:=make([]UptimeWindow,0,3)
  currentMinute:=now.Unix()/60
  for _,hours:=range []int{24,168,720}{
@@ -33,8 +33,8 @@ func queryUptime(ctx context.Context, db *sql.DB, name string, now time.Time)([]
     w.ExpectedMinutes=currentMinute-firstBucket+1
     var count int64
     err:=db.QueryRowContext(ctx,
-     "SELECT COUNT(DISTINCT(ts/60)) FROM samples WHERE name=? AND ts>=? AND ts<=?",
-     name,firstBucket*60,now.Unix()).Scan(&count)
+     "SELECT COUNT(*) FROM (SELECT ts/60 AS minute FROM samples WHERE name=? AND ts>=? AND ts<=? UNION SELECT ts/60 FROM heartbeat_minutes WHERE name=? AND ts>=? AND ts<=?)",
+     name,firstBucket*60,now.Unix(),name,firstBucket*60,now.Unix()).Scan(&count)
     if err!=nil{return nil,err}
     w.ObservedMinutes=count
     if w.ObservedMinutes>w.ExpectedMinutes{w.ObservedMinutes=w.ExpectedMinutes}
