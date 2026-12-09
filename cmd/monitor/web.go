@@ -60,18 +60,20 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
  <div class="section-heading"><div><span class="eyebrow">Monitor / 管理中心</span><h1>系统设置</h1><p class="muted">按任务分类管理服务器、流量提醒与安全选项</p></div></div>
  <div class="settings-shell">
   <nav class="settings-menu" role="tablist" aria-label="设置分类">
-   <button type="button" class="settings-tab selected" data-settings-tab="nodes" role="tab" aria-selected="true" aria-controls="settings-nodes"><span class="menu-icon">▣</span><span class="menu-copy"><strong>节点管理</strong><small>名称、分组、添加和删除</small></span></button>
+   <button type="button" class="settings-tab selected" data-settings-tab="nodes" role="tab" aria-selected="true" aria-controls="settings-nodes"><span class="menu-icon">▣</span><span class="menu-copy"><strong>节点管理</strong><small>名称、排序、添加和删除</small></span></button>
    <button type="button" class="settings-tab" data-settings-tab="limits" role="tab" aria-selected="false" aria-controls="settings-limits"><span class="menu-icon">◷</span><span class="menu-copy"><strong>流量与到期</strong><small>额度、时区和提醒</small></span></button>
    <button type="button" class="settings-tab" data-settings-tab="alerts" role="tab" aria-selected="false" aria-controls="settings-alerts"><span class="menu-icon">♢</span><span class="menu-copy"><strong>告警规则</strong><small>阈值、离线和通知</small></span></button>
+   <button type="button" class="settings-tab" data-settings-tab="management" role="tab" aria-selected="false" aria-controls="settings-management"><span class="menu-icon">◈</span><span class="menu-copy"><strong>节点策略</strong><small>独立告警、维护窗口、操作记录</small></span></button>
    <button type="button" class="settings-tab" data-settings-tab="appearance" role="tab" aria-selected="false" aria-controls="settings-appearance"><span class="menu-icon">☼</span><span class="menu-copy"><strong>外观主题</strong><small>玻璃、深色、浅色</small></span></button>
    <button type="button" class="settings-tab" data-settings-tab="storage" role="tab" aria-selected="false" aria-controls="settings-storage"><span class="menu-icon">▤</span><span class="menu-copy"><strong>存储维护</strong><small>数据库、磁盘及历史保留</small></span></button>
    <button type="button" class="settings-tab" data-settings-tab="account" role="tab" aria-selected="false" aria-controls="settings-account"><span class="menu-icon">◈</span><span class="menu-copy"><strong>账户安全</strong><small>管理员密码</small></span></button>
   </nav>
   <div class="settings-content">
    <div class="settings-pane" id="settings-nodes" role="tabpanel">
-    <div class="settings-pane-heading"><div><h2>节点管理</h2><p class="muted">维护名称、分组和备注，或生成新的 Agent 安装命令</p></div><button type="button" id="show-add-node" class="primary-btn">＋ 添加节点</button></div>
-    <section class="settings-card"><div class="settings-card-heading"><h3>编辑节点</h3><p class="muted">可拖动排序（电脑）或点击上下箭头（手机），自动同步；编辑名称、分组等资料仍需单独保存。</p></div>
-     <div class="node-editor-head" aria-hidden="true"><span>节点 / 状态</span><span>首页显示名称</span><span>分组</span><span>位置（可留空）</span><span>顺序</span><span>操作</span></div>
+    <div class="settings-pane-heading"><div><h2>节点管理</h2><p class="muted">维护名称、位置和备注，或生成新的 Agent 安装命令</p></div><button type="button" id="show-add-node" class="primary-btn">＋ 添加节点</button></div>
+    <section class="settings-card"><div class="settings-card-heading"><h3>费用汇总</h3><p class="muted">按原币种分别显示月均与年化经常性费用；一次性费用独立统计，不换算汇率。</p></div><div id="node-cost-summary" class="detail-data-grid"></div></section>
+    <section class="settings-card"><div class="settings-card-heading"><h3>编辑节点</h3><p class="muted">可拖动排序（电脑）或点击上下箭头（手机），自动同步；编辑名称、位置等资料仍需单独保存。</p></div>
+     <div class="node-editor-head" aria-hidden="true"><span>节点 / 状态</span><span>首页显示名称</span><span>位置（可留空）</span><span>顺序</span><span>操作</span></div>
      <p class="field-hint">拖动左侧手柄调整排列，或使用 ↑ ↓。排序会同步到所有设备。</p><div id="node-order-status" class="form-feedback" role="status"></div>
      <div id="node-editor-list" class="node-editor-list"><p class="field-hint">正在读取节点…</p></div>
     </section>
@@ -79,7 +81,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
      <form id="metadata-form" class="settings-form">
       <label class="form-field form-wide node-identity-readonly" hidden><span>节点 ID（系统生成，固定）</span><select id="metadata-name" aria-label="选择服务器"></select></label>
       <label class="form-field"><span>显示名称</span><input id="metadata-display" maxlength="60" placeholder="例如 香港主服务器"></label>
-      <label class="form-field"><span>所属分组</span><input id="metadata-group" maxlength="40" placeholder="例如 香港"></label><label class="form-field"><span>首页显示顺序</span><input id="metadata-sort" type="number" min="0" max="9999" step="1" placeholder="0"><small>数字越小越靠前；相同则按名称排序</small></label><label class="form-field"><span>服务器位置（手动覆盖）</span><input id="metadata-location" maxlength="80" placeholder="留空使用 IP 自动定位" autocomplete="off"><small id="metadata-auto-location">等待 Agent 获取公网 IP 位置</small></label>
+      <input id="metadata-group" type="hidden"><label class="form-field"><span>首页显示顺序</span><input id="metadata-sort" type="number" min="0" max="9999" step="1" placeholder="0"><small>数字越小越靠前；相同则按名称排序</small></label><label class="form-field"><span>服务器位置（手动覆盖）</span><input id="metadata-location" maxlength="80" placeholder="留空使用 IP 自动定位" autocomplete="off"><small id="metadata-auto-location">等待 Agent 获取公网 IP 位置</small></label>
       <div class="form-section-title form-wide"><strong>套餐与线路</strong><small>价格、G 口和 IP 支持由你确认填写，避免误识别</small></div>
       <label class="form-field"><span>服务商</span><input id="metadata-provider" maxlength="80" placeholder="例如 CloudCone / Oracle"></label>
       <label class="form-field"><span>国家代码（国旗）</span><input id="metadata-country" maxlength="2" placeholder="留空根据 IP 获取，例如 US / HK" autocapitalize="characters"><small>两位英文国家代码；留空自动识别</small></label>
@@ -134,6 +136,16 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
       <div class="form-actions"><button type="submit" class="primary-btn">保存告警规则</button><span id="alerts-status" class="form-feedback" role="status"></span></div>
      </form>
     </section>
+   </div>
+   <div class="settings-pane" id="settings-management" role="tabpanel" hidden>
+    <div class="settings-pane-heading"><div><h2>节点策略</h2><p class="muted">单节点告警配置及限时维护，不影响实时监控、流量和历史数据。</p></div><button type="button" id="management-refresh" class="subtle-btn">刷新</button></div>
+    <section class="settings-card"><div class="settings-card-heading"><h3>独立告警与维护窗口</h3></div><form id="management-form" class="settings-form">
+    <label class="form-field form-wide"><span>选择服务器</span><select id="management-node"></select></label><label class="form-field form-wide"><span><input id="management-override" type="checkbox"> 使用独立资源告警阈值</span></label>
+    <label class="form-field"><span>离线判定（秒）</span><input id="management-offline" type="number" min="30" max="3600" required></label><label class="form-field"><span>持续时间（秒）</span><input id="management-duration" type="number" min="30" max="3600" required></label>
+    <label class="form-field"><span>CPU（%）</span><input id="management-cpu" type="number" min="1" max="100" step="0.1" required></label><label class="form-field"><span>内存（%）</span><input id="management-memory" type="number" min="1" max="100" step="0.1" required></label><label class="form-field"><span>磁盘（%）</span><input id="management-disk" type="number" min="1" max="100" step="0.1" required></label>
+    <label class="form-field form-wide"><span>维护结束时间（本地时间）</span><input id="management-until" type="datetime-local"><small id="management-current">留空结束维护，最长7天。</small></label><div class="form-wide field-hint">维护期间暂停离线、CPU、内存、磁盘、网络告警的评估和通知；已有未恢复事件保留，流量与到期提醒继续运行。结束后按实际状态恢复评估。所有阈值仍使用全局 Webhook。</div>
+    <div class="form-actions"><button type="submit" id="management-save" class="primary-btn" disabled>保存节点策略</button><span id="management-status" role="status" class="form-feedback"></span></div></form></section>
+    <section class="settings-card"><div class="settings-card-heading"><h3>节点策略操作记录</h3><p class="muted">最近100次策略修改；不记录令牌或密码。</p></div><div id="management-audit" class="detail-data-grid"></div></section>
    </div>
    <div class="settings-pane" id="settings-appearance" role="tabpanel" hidden>
     <div class="settings-pane-heading"><div><h2>外观主题</h2><p class="muted">主题只影响当前浏览器，不修改服务器运行配置</p></div></div>

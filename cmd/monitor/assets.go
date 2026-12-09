@@ -30,7 +30,7 @@ function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function metric(label,n){n=Math.max(0,Math.min(100,Number(n)||0));return '<div><div class="metric-row"><span>'+label+'</span><b>'+n.toFixed(1)+'%</b></div><div class="bar"><div class="fill" style="width:'+n+'%"></div></div></div>'}
 function formatBytes(n){if(!n)return '0 B';const units=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<units.length-1){n/=1024;i++}return n.toFixed(i?1:0)+' '+units[i]}
 let prevNames="";let cachedNodes=[];let nodeFetchSequence=0,nodeMutationSequence=0,trafficFetchSequence=0,alertFetchSequence=0,historyFetchSequence=0,detailHistorySequence=0,nodeFetchBusy=false,trafficFetchBusy=false;
-async function refresh(){if(nodeFetchBusy)return;nodeFetchBusy=true;const ticket=++nodeFetchSequence,mutation=nodeMutationSequence;try{const r=await fetch('/api/v1/nodes',{cache:'no-store'});if(r.status===401){location.href='/login';return}if(!r.ok)throw Error('HTTP '+r.status);const nodes=await r.json();if(ticket!==nodeFetchSequence||mutation!==nodeMutationSequence)return;nodes.sort(nodeOrder);cachedNodes=nodes;recordHomeTrends(nodes);if(selectedNode)updateDetail();const names=nodes.map(n=>n.name+'|'+(n.display_name||n.hostname||n.name)).join('|');if(names!==prevNames){prevNames=names;const ed=$("metadata-name"),old=ed.value;ed.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.name,n.name)));if(nodes.some(n=>n.name===old))ed.value=old;loadMetadata();const sel=$('history-name');const limitSelect=$('limit-name'),previousLimit=limitSelect.value;limitSelect.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.name,n.name)));if(nodes.some(n=>n.name===previousLimit))limitSelect.value=previousLimit;fillLimitsForm();const previousHistoryName=sel.value;sel.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.hostname||n.name,n.name)));if(nodes.some(n=>n.name===previousHistoryName))sel.value=previousHistoryName;updateHistoryPickerLabel();drawHistory();}renderNodeEditorRows(nodes);const up=nodes.filter(n=>n.online).length,pending=nodes.filter(n=>!n.online&&(!n.last_seen||Date.parse(n.last_seen)<=0)).length;$('total').textContent=nodes.length;$('online').textContent=up;$('offline').textContent=nodes.length-up-pending;$('offline').title=pending?'另有 '+pending+' 个待接入节点':'';$('overview-hint').textContent='节点实时状态与资源使用'+(pending?' · '+pending+' 台待接入':'');renderOverviewNodes();$('updated').textContent='更新 '+new Date().toLocaleTimeString();$('updated').parentElement.dataset.state='ok'}catch(e){if(ticket===nodeFetchSequence){$('updated').textContent='节点更新失败：'+e.message+'（保留上次数据）';$('updated').parentElement.dataset.state='error'}}finally{nodeFetchBusy=false}}
+async function refresh(){if(nodeFetchBusy)return;nodeFetchBusy=true;const ticket=++nodeFetchSequence,mutation=nodeMutationSequence;try{const r=await fetch('/api/v1/nodes',{cache:'no-store'});if(r.status===401){location.href='/login';return}if(!r.ok)throw Error('HTTP '+r.status);const nodes=await r.json();if(ticket!==nodeFetchSequence||mutation!==nodeMutationSequence)return;nodes.sort(nodeOrder);cachedNodes=nodes;recordHomeTrends(nodes);if(selectedNode)updateDetail();const names=nodes.map(n=>n.name+'|'+(n.display_name||n.hostname||n.name)).join('|');if(names!==prevNames){prevNames=names;const ed=$("metadata-name"),old=ed.value;ed.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.name,n.name)));if(nodes.some(n=>n.name===old))ed.value=old;loadMetadata();const sel=$('history-name');const limitSelect=$('limit-name'),previousLimit=limitSelect.value;limitSelect.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.name,n.name)));if(nodes.some(n=>n.name===previousLimit))limitSelect.value=previousLimit;fillLimitsForm();const previousHistoryName=sel.value;sel.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.hostname||n.name,n.name)));if(nodes.some(n=>n.name===previousHistoryName))sel.value=previousHistoryName;updateHistoryPickerLabel();drawHistory();}renderNodeEditorRows(nodes);renderNodeCosts(nodes);const up=nodes.filter(n=>n.online).length,pending=nodes.filter(n=>!n.online&&(!n.last_seen||Date.parse(n.last_seen)<=0)).length;$('total').textContent=nodes.length;$('online').textContent=up;$('offline').textContent=nodes.length-up-pending;$('offline').title=pending?'另有 '+pending+' 个待接入节点':'';$('overview-hint').textContent='节点实时状态与资源使用'+(pending?' · '+pending+' 台待接入':'');renderOverviewNodes();$('updated').textContent='更新 '+new Date().toLocaleTimeString();$('updated').parentElement.dataset.state='ok'}catch(e){if(ticket===nodeFetchSequence){$('updated').textContent='节点更新失败：'+e.message+'（保留上次数据）';$('updated').parentElement.dataset.state='error'}}finally{nodeFetchBusy=false}}
 let historyChartPoints=[],detailChartPoints=[],historyChartCursor=-1,detailChartCursor=-1;
 function updateHistoryPickerLabel(){const select=$('history-name');const o=select.selectedOptions[0];$('history-node-pick').textContent=o?o.textContent+' ▾':'选择服务器 ▾'}
 function renderHistoryPicker(){
@@ -115,7 +115,7 @@ bindHistoryPoint('history-chart','history-point','history');
 bindHistoryPoint('detail-chart','detail-point','detail');
 async function drawHistory(){if(document.hidden||$('view-statistics').hidden)return;const ticket=++historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value,metricValue=$('history-metric').value;if(!name)return;try{const r=await fetch('/api/v1/history?name='+encodeURIComponent(name)+'&hours='+encodeURIComponent($('history-hours').value));if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('history-metric').value!==metricValue||$('view-statistics').hidden)return;historyChartPoints=data;historyChartCursor=-1;$('history-legend').dataset.metric=metricValue;$('history-point').textContent=data.length?'触摸或移动到曲线上查看具体数值':'当前时间段没有监控采样';paintResourceChart($('history-chart'),data,[metricValue],hours);$('history-status').textContent=data.length+' 个采样区间';drawTraffic()}catch(e){if(ticket===historyFetchSequence){historyChartPoints=[];paintResourceChart($('history-chart'),[],[metricValue],hours);$('history-point').textContent='历史数据暂不可用';$('history-status').textContent='历史数据获取失败：'+e.message}}}
 ['history-name','history-hours','history-metric'].forEach(k=>document.addEventListener('change',e=>{if(e.target.id===k){historyChartPoints=[];historyChartCursor=-1;paintResourceChart($('history-chart'),[],[$('history-metric').value],$('history-hours').value);$('history-point').textContent='正在读取历史数据…';$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren();drawHistory()}}));async function drawTraffic(){if(document.hidden||$('view-statistics').hidden)return;const ticket=historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value;if(!name)return;try{const r=await fetch('/api/v1/traffic?name='+encodeURIComponent(name)+'&hours='+(hours==='8760'?'720':hours));if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('view-statistics').hidden)return;$('traffic-summary').textContent=hours==='8760'?'365天资源趋势 · 流量仅查询最近30天':'统计范围内的采样增量';$('traffic-kpis').innerHTML=storageKPI('接收流量',formatBytes(d.rx),'下载')+storageKPI('发送流量',formatBytes(d.tx),'上传')+storageKPI('合计',formatBytes(d.rx+d.tx),'接收 + 发送');const shown=d.buckets.slice(-24),max=Math.max(1,...shown.map(b=>b.rx+b.tx));$('traffic-bars').innerHTML=shown.length?shown.map(b=>'<div class="item traffic-row"><span>'+esc(new Date(b.time*1000).toLocaleString())+'</span><div class="traffic-stack" aria-label="'+esc('接收 '+formatBytes(b.rx)+'，发送 '+formatBytes(b.tx))+'"><i style="width:'+(b.rx/max*100)+'%"></i><i style="width:'+(b.tx/max*100)+'%"></i></div><strong>'+formatBytes(b.rx+b.tx)+'</strong></div>').join(''):'<p class="muted">当前范围没有流量记录</p>'}catch(e){if(ticket===historyFetchSequence&&$('history-name').value===name){$('traffic-summary').textContent='流量查询失败：'+e.message;$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren()}}}
-function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage'){refreshStorage();loadStoragePolicy()}}
+function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage'){refreshStorage();loadStoragePolicy()}if(tab==='management')loadManagementPolicy();if(tab==='nodes'&&typeof renderNodeCosts==='function'&&cachedNodes.length)renderNodeCosts(cachedNodes)}
 document.querySelectorAll('.settings-tab').forEach(b=>b.addEventListener('click',()=>switchSettingsTab(b.dataset.settingsTab)));
 function toggleAddPanel(show){switchView('settings');switchSettingsTab('nodes');$('add-panel').hidden=!show;if(show){$('server-url').value=$('server-url').value||(location.origin.startsWith('https://')?location.origin:'');$('add-panel').scrollIntoView({behavior:'smooth',block:'nearest'})}}
 $('add-node').addEventListener('click',()=>toggleAddPanel(true));
@@ -154,7 +154,7 @@ let editorSignature='';
 function renderNodeEditorRows(nodes,force=false){
  const area=$('node-editor-list');
  if(!area)return;
- const signature=nodes.map(n=>[n.name,n.display_name,n.group,n.manual_location,n.sort_order,n.online].join('|')).join('\\n');
+ const signature=nodes.map(n=>[n.name,n.display_name,n.group,n.manual_location,n.sort_order,n.online,n.agent_version,n.os,n.arch].join('|')).join('\\n');
  if(!force&&signature===editorSignature)return;
  if(!force&&(area.contains(document.activeElement)||area.dataset.dirty==='true'))return;
  editorSignature=signature;
@@ -162,9 +162,8 @@ function renderNodeEditorRows(nodes,force=false){
  area.innerHTML=nodes.map(n=>{
   const id=esc(n.name),label=esc(n.display_name||n.name),group=esc(n.group||''),loc=esc(n.manual_location||'');
   return '<div class="node-edit-row" data-edit-node="'+id+'">'+
-   '<div class="edit-node-identity"><span class="order-move-controls"><button type="button" class="node-drag-handle" draggable="true" title="拖动调整服务器顺序" aria-label="拖动 '+label+' 排序">⠿</button><button type="button" data-node-action="up" class="node-move" title="上移" aria-label="将 '+label+' 上移">↑</button><button type="button" data-node-action="down" class="node-move" title="下移" aria-label="将 '+label+' 下移">↓</button></span><span class="edit-node-state '+(n.online?'on':'off')+'"></span><span class="edit-node-label"><strong>'+label+'</strong><small title="固定节点 ID">ID: '+id+'</small></span></div>'+
+   '<div class="edit-node-identity"><span class="order-move-controls"><button type="button" class="node-drag-handle" draggable="true" title="拖动调整服务器顺序" aria-label="拖动 '+label+' 排序">⠿</button><button type="button" data-node-action="up" class="node-move" title="上移" aria-label="将 '+label+' 上移">↑</button><button type="button" data-node-action="down" class="node-move" title="下移" aria-label="将 '+label+' 下移">↓</button></span><span class="edit-node-state '+(n.online?'on':'off')+'"></span><span class="edit-node-label"><strong>'+label+'</strong><small title="固定节点 ID">ID: '+id+'</small><small>'+esc([n.os,n.arch,n.agent_version].filter(Boolean).join(' · ')||'等待 Agent 上报')+'</small></span></div>'+
    '<label><span class="node-edit-mobile-label">首页名称</span><input class="row-display" maxlength="60" placeholder="首页显示名称" aria-label="'+id+' 的首页名称" value="'+esc(n.display_name||'')+'"></label>'+
-   '<label><span class="node-edit-mobile-label">分组</span><input class="row-group" maxlength="40" placeholder="分组" aria-label="'+id+' 的分组" value="'+group+'"></label>'+
    '<label><span class="node-edit-mobile-label">位置</span><input class="row-location" maxlength="80" placeholder="自动 IP 位置" aria-label="'+id+' 的手动位置" value="'+loc+'"></label>'+
    '<label><span class="node-edit-mobile-label">排序</span><input class="row-sort" type="number" min="0" max="9999" step="1" aria-label="'+id+' 的首页顺序" title="1 最靠前；0 使用默认名称排序" value="'+(Number(n.sort_order)||0)+'"></label>'+
    '<button type="button" data-node-action="toggle" class="subtle-btn node-edit-toggle" aria-expanded="false">编辑节点</button>'+
@@ -239,7 +238,7 @@ $('node-editor-list').addEventListener('click',async e=>{
  if(action==='advanced'){showAdvancedNode(id);return}
  if(action==='save'){
   btn.disabled=true;
-  const payload={name:id,display_name:row.querySelector('.row-display').value.trim(),group:row.querySelector('.row-group').value.trim(),location:row.querySelector('.row-location').value.trim(),sort_order:Number(row.querySelector('.row-sort').value),notes:node.notes||''};
+  const payload={name:id,display_name:row.querySelector('.row-display').value.trim(),group:node.group||'',location:row.querySelector('.row-location').value.trim(),sort_order:Number(row.querySelector('.row-sort').value),notes:node.notes||''};
   try{
    const r=await fetch('/api/v1/node-metadata',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
    if(!r.ok)throw Error(await r.text());
@@ -775,4 +774,51 @@ $('storage-table-refresh').addEventListener('click',async()=>{const b=$('storage
 $('storage-refresh').addEventListener('click',refreshStorage);
 $('storage-daily').addEventListener('click',()=>loadDailyStorage(false));
 $('storage-older').addEventListener('click',()=>loadDailyStorage(true));
+
+let managementData=null,managementBusy=false;
+const managementFields={offline:'offline_seconds',duration:'duration_seconds',cpu:'cpu_threshold',memory:'memory_threshold',disk:'disk_threshold'};
+function localDateTimeInput(seconds){const d=new Date(seconds*1000);if(!Number.isFinite(d.getTime()))return '';return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
+function renderManagementPolicy(){
+ if(!managementData)return;
+ const name=$('management-node').value,p=managementData.policies[name]||{},g=managementData.global,over=Boolean(p.override);
+ $('management-override').checked=over;
+ for(const [id,key] of Object.entries(managementFields)){$('management-'+id).value=(over?p:g)[key];$('management-'+id).disabled=!over}
+ const until=Number(p.maintenance_until)||0;
+ $('management-until').value=until>Date.now()/1000?localDateTimeInput(until):'';
+ $('management-current').textContent=until>Date.now()/1000?'维护中，至 '+new Date(until*1000).toLocaleString():'未开启维护';
+ $('management-save').disabled=!name||managementBusy;
+}
+function renderNodeCosts(nodes){
+ const root=$('node-cost-summary');if(!root||$('settings-nodes').hidden)return;
+ const totals=new Map();let configured=0;
+ for(const n of nodes){const p=n.profile||{},v=Number(p.price_value),currency=String(p.price_currency||'');if(!Number.isFinite(v)||v<=0||!currency)continue;const months={month:1,quarter:3,year:12};if(p.billing_cycle!=='one_time'&&!months[p.billing_cycle])continue;configured++;const t=totals.get(currency)||{monthly:0,once:0};if(p.billing_cycle==='one_time')t.once+=v;else t.monthly+=v/months[p.billing_cycle];totals.set(currency,t)}
+ const money=(n,c)=>n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+c;
+ const markup=totals.size?[...totals].sort(([a],[b])=>a.localeCompare(b)).map(([c,t])=>storageKPI(c+' 月均',money(t.monthly,c),'年化 '+money(t.monthly*12,c)+' · 一次性 '+money(t.once,c))).join(''):'<p class="muted">暂无已填写费用的服务器</p>';
+ const note='<p class="field-hint">已填写费用 '+configured+' / '+nodes.length+' 台；费用为套餐配置推算，不代表实际账单。</p>';
+ if(root.dataset.rendered!==markup+note){root.innerHTML=markup+note;root.dataset.rendered=markup+note}
+}
+async function loadManagementPolicy(){
+ if(managementBusy)return;managementBusy=true;$('management-save').disabled=true;$('management-refresh').disabled=true;
+ try{const r=await fetch('/api/v1/management-policy',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);managementData=await r.json();
+ const sel=$('management-node'),old=sel.value;sel.replaceChildren(...cachedNodes.map(n=>new Option(n.display_name||n.name,n.name)));if(cachedNodes.some(n=>n.name===old))sel.value=old;
+ const audit=$('management-audit');audit.replaceChildren();for(const a of managementData.audit||[]){const d=document.createElement('div');d.textContent=new Date(a.at*1000).toLocaleString()+' · '+a.node+' · 保存节点策略';audit.append(d)}if(!audit.childNodes.length)audit.textContent='暂无操作记录';
+ $('management-status').textContent='已读取节点策略';
+ }catch(e){managementData=null;$('management-status').textContent='读取失败：'+e.message}
+ finally{managementBusy=false;$('management-refresh').disabled=false;renderManagementPolicy()}
+}
+$('management-refresh').addEventListener('click',loadManagementPolicy);
+$('management-node').addEventListener('change',renderManagementPolicy);
+$('management-override').addEventListener('change',()=>{for(const id of Object.keys(managementFields))$('management-'+id).disabled=!$('management-override').checked});
+$('management-form').addEventListener('submit',async e=>{
+ e.preventDefault();if(managementBusy||!managementData)return;
+ const name=$('management-node').value,raw=$('management-until').value,until=raw?Math.floor(new Date(raw).getTime()/1000):0;
+ if(raw&&(!Number.isFinite(until)||until<=Date.now()/1000||until>Date.now()/1000+7*86400)){$('management-status').textContent='请选择未来7天内的维护结束时间，或留空结束维护';return}
+ const payload={name,override:$('management-override').checked,maintenance_until:until};
+ for(const [id,key] of Object.entries(managementFields))payload[key]=Number($('management-'+id).value);
+ managementBusy=true;$('management-save').disabled=true;$('management-refresh').disabled=true;
+ try{const r=await fetch('/api/v1/management-policy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!r.ok)throw Error('HTTP '+r.status);managementBusy=false;await loadManagementPolicy();if(managementData)$('management-status').textContent='已保存节点策略'}
+ catch(e){$('management-status').textContent='保存失败：'+e.message}
+ finally{managementBusy=false;$('management-save').disabled=!managementData||!$('management-node').value;$('management-refresh').disabled=false}
+});
+
 refresh();alertsLoad();loadNodeLimits();refreshPeriods();startPolling();`
