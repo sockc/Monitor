@@ -64,8 +64,20 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
    await page.waitForFunction(l=>document.getElementById('nodes').dataset.layout===l,layout);
    await checkOverflow('layout '+layout);
   }
-  await page.locator('#node-search').fill('路由器');await count(1);
-  await page.locator('#node-search').fill('');await count(4);
+  assert.equal(await page.locator('#node-group').count(),0);
+  assert.equal(await page.locator('#node-search').isVisible(),false);
+  assert.equal(await page.locator('[data-view="settings"] + #nav-search-toggle').count(),1);
+  await click('#nav-search-toggle');await page.locator('#node-search').fill('路由器');await count(1);await checkOverflow('search');
+  await page.screenshot({path:path.join(out,label+'-search.png'),fullPage:true});
+  await page.keyboard.press('Escape');await count(4);assert.equal(await page.locator('#node-search').isVisible(),false);
+  await click('#nav-search-toggle');await page.locator('#node-search').fill('路由器');await count(1);await click('#nav-search-close');await count(4);
+  await click('[data-view="statistics"]');await click('#nav-search-toggle');assert.equal(await page.locator('#view-overview').isVisible(),true);await click('#nav-search-close');await count(4);
+  await click('[data-summary-filter="online"]');await count(2);await click('[data-summary-filter="all"]');await count(4);
+  assert.match(await page.locator('#overview-ratio').innerText(),/50.0%/);
+  await page.waitForFunction(()=>document.getElementById('overview-month').textContent==='144 GB');
+  await page.evaluate(()=>{sessionStorage.setItem('monitor-overview-filters',JSON.stringify({search:'not-found',group:'obsolete'}))});await page.reload();await count(4);assert.equal(await page.locator('#node-search').isVisible(),false);
+  await click('[data-view="settings"]');await click('[data-settings-tab="appearance"]');await page.locator('#home-alert-first').check();await click('[data-view="overview"]');assert.equal(await page.locator('#nodes [data-node]').first().getAttribute('data-node'),'n-offline');
+  await click('[data-view="settings"]');await click('[data-settings-tab="appearance"]');await page.locator('#home-alert-first').uncheck();await click('[data-view="overview"]');assert.equal(await page.locator('#nodes [data-node]').first().getAttribute('data-node'),'n-online');
   await page.locator('#nodes [data-node="n-online"] .identity-text').click();
   await page.waitForFunction(()=>!document.getElementById('view-detail').hidden&&document.getElementById('detail-chart-status').textContent.includes('12'));
   assert.ok(await page.locator('#detail-metrics .detail-meter').count()===3);
@@ -97,7 +109,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await checkOverflow('storage');await page.screenshot({path:path.join(out,label+'-storage.png'),fullPage:true});
   await page.goto('http://monitor.test/login');await page.locator('input[name="username"]').waitFor();await checkOverflow('login');
   await page.screenshot({path:path.join(out,label+'-login.png'),fullPage:true});
-  assert.equal(errors.length,0,label+' JS errors: '+errors.join('; '));console.log('PASS',label,'all themes, layouts, filters, charts, alerts, storage policy, table usage, daily traffic and login');await page.close();
+  assert.equal(errors.length,0,label+' JS errors: '+errors.join('; '));console.log('PASS',label,'all themes, layouts, header search, no group dropdown, summary filters, network totals, anomaly preference, charts, alerts, storage policy, table usage, daily traffic and login');await page.close();
  }
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

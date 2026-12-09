@@ -15,7 +15,7 @@ func TestV020UIContracts(t *testing.T){
  for _,route:=range []string{"/static/style.css","/static/auth.css","/static/app.js"}{
   w:=httptest.NewRecorder();staticHandler().ServeHTTP(w,httptest.NewRequest("GET",route,nil))
   if w.Code!=200||w.Body.Len()==0{t.Errorf("missing static asset %s",route)}
-  if route=="/static/style.css"&&!strings.HasSuffix(w.Body.String(),uiV020CSS){t.Error("wrong final CSS cascade")}
+  if route=="/static/style.css"&&!strings.HasSuffix(w.Body.String(),uiV021CSS){t.Error("wrong final CSS cascade")}
  }
 }
 func TestV020BrowserFixture(t *testing.T){

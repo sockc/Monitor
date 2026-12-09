@@ -32,6 +32,6 @@ grep -Fq 'if ! systemctl restart "monitor-$MODE.service"; then HEALTH_OK=false; 
 grep -Fq 'previous binary restored but service restart failed' scripts/upgrade.sh
 grep -Fq 'RESTART_AGENT=true' scripts/upgrade.sh
 grep -Fq 'ROLLBACK_OK=false' scripts/upgrade.sh
-grep -Fq 'VERSION="${MONITOR_VERSION:-v0.9.20}"' scripts/openwrt-agentctl
+grep -Fq 'VERSION="${MONITOR_VERSION:-v0.9.21}"' scripts/openwrt-agentctl
 grep -Fq 'START_OK=false' scripts/openwrt-agentctl
 echo "monitorctl command and installation smoke checks passed"
