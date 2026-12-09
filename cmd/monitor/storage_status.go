@@ -1,6 +1,6 @@
 package main
 
-import("context";"database/sql";"os";"path/filepath";"time";"log";"fmt")
+import("context";"database/sql";"os";"path/filepath";"time";"log";"fmt";"encoding/json")
 
 const storageAlertKind="storage_low"
 type storageStatus struct{
@@ -15,6 +15,8 @@ type storageStatus struct{
  AutoVacuum int `json:"auto_vacuum"`
  ArchivedAlerts int64 `json:"archived_alerts"`
  BackupBytes *uint64 `json:"backup_bytes"`
+ BackupCount int `json:"backup_count"`
+ BackupUpdated int64 `json:"backup_updated"`
 }
 func fileBytes(path string)uint64{st,e:=os.Stat(path);if e!=nil||st.Size()<0{return 0};return uint64(st.Size())}
 func diskLow(free,total uint64)bool{return total>0&&(free<1<<30||float64(free)/float64(total)<0.05)}
@@ -32,6 +34,7 @@ func readStorageStatus(ctx context.Context,db *sql.DB,path string)(storageStatus
   for _,entry:=range entries{if entry.Type().IsRegular(){st,e:=entry.Info();if e!=nil{ok=false;break};total+=uint64(st.Size())}}
   if ok{s.BackupBytes=&total}
  }
+ if s.BackupBytes==nil{if raw,e:=os.ReadFile(filepath.Join(filepath.Dir(path),"backup-status.json"));e==nil&&len(raw)<4096{var summary struct{Bytes uint64 `json:"bytes"`;Count int `json:"count"`;Updated int64 `json:"updated"`};if json.Unmarshal(raw,&summary)==nil{s.BackupBytes=&summary.Bytes;s.BackupCount=summary.Count;s.BackupUpdated=summary.Updated}}}
  return s,nil
 }
 type dailyTrafficRow struct{Day string `json:"day"`;RX uint64 `json:"rx"`;TX uint64 `json:"tx"`}

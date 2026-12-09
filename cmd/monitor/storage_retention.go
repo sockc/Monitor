@@ -28,7 +28,7 @@ func archiveOldTraffic(ctx context.Context,db *sql.DB,now time.Time)error{
   }else{log.Printf("traffic retention preserved unmatched daily group: %s %s",node,time.Unix(day,0).UTC().Format("2006-01-02"))}
   if e=tx.Commit();e!=nil{return e}
   last=node
-  if e=ctx.Err();e!=nil{return e}
+  timer:=time.NewTimer(2*time.Millisecond);select{case <-ctx.Done():timer.Stop();return ctx.Err();case <-timer.C:}
   }
   cursor=day+86400
  }
