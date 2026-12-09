@@ -19,11 +19,12 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
  try{
  for(const [label,width,height] of [['desktop',1440,900],['mobile',390,844],['narrow',320,700]]){
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:label==='desktop'?1:2,isMobile:label!=='desktop',hasTouch:label!=='desktop'});
-  const errors=[];const requests=[];let policy={global:{...policyDefault},nodes:{}};page.on('pageerror',e=>errors.push(String(e)));
+  const errors=[];const requests=[];let policy={global:{...policyDefault},nodes:{}};let management={global:{...settings},policies:{},audit:[]};page.on('pageerror',e=>errors.push(String(e)));
   await page.route('http://monitor.test/**',async route=>{
    const url=new URL(route.request().url()),p=url.pathname;
    if(p.startsWith('/api/v1/')){
     requests.push(p+url.search);let data;
+    if(p.endsWith('/management-policy')&&route.request().method()==='POST'){const v=route.request().postDataJSON();management.policies[v.name]=v;management.audit.unshift({at:now,node:v.name,action:'alert_policy_saved'});return route.fulfill({status:204})}
     if(p.endsWith('/storage-policy')&&route.request().method()==='POST'){const v=route.request().postDataJSON();if(v.name){if(v.inherit)delete policy.nodes[v.name];else policy.nodes[v.name]={mode:v.mode,days:v.days}}else policy.global={mode:v.mode,days:v.days,db_limit_mb:v.db_limit_mb,backup_limit_mb:v.backup_limit_mb};return route.fulfill({status:204})}
     if(p.endsWith('/nodes'))data=nodes;
     else if(p.endsWith('/traffic-summary'))data=periods;
@@ -33,6 +34,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
     else if(p.endsWith('/traffic'))data=traffic;
     else if(p.endsWith('/uptime'))data=[{hours:24,percent:100,observed_minutes:1440,expected_minutes:1440}];
     else if(p.endsWith('/storage-policy'))data=policy;
+    else if(p.endsWith('/management-policy'))data=management;
     else if(p.endsWith('/storage-tables'))data=[{name:'samples',bytes:87000000},{name:'history_rollup',bytes:15000000}];
     else if(p.endsWith('/traffic-daily'))data=[{day:'2026-12-09',rx:1000,tx:2000}];
     else if(p.endsWith('/storage'))data=storage;
@@ -97,7 +99,10 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   assert.match(await page.locator('#history-point').innerText(),/最高/);
   await checkOverflow('statistics');await page.screenshot({path:path.join(out,label+'-statistics.png'),fullPage:true});
   await click('[data-view="alerts"]');await page.locator('.event-item').first().waitFor();await checkOverflow('alerts');
-  await click('[data-view="settings"]');await click('[data-settings-tab="storage"]');
+  await click('[data-view="settings"]');await click('[data-settings-tab="nodes"]');await page.locator('#node-cost-summary .storage-kpi').first().waitFor();assert.equal(await page.locator('.row-group').count(),0);assert.match(await page.locator('#node-cost-summary').innerText(),/80.00 USD/);await checkOverflow('node management');
+  await click('[data-settings-tab="management"]');await page.waitForFunction(()=>!document.getElementById('management-save').disabled);await page.locator('#management-node').selectOption('n-router');await page.locator('#management-override').check();await page.locator('#management-cpu').fill('75');await page.locator('#management-save').click();await page.waitForFunction(()=>document.getElementById('management-status').textContent.includes('已保存'));assert.equal(management.policies['n-router'].cpu_threshold,75);
+  await checkOverflow('node policy');await page.screenshot({path:path.join(out,label+'-node-policy.png'),fullPage:true});
+  await page.locator('#management-node').selectOption('n-online');assert.equal(await page.locator('#management-override').isChecked(),false);await click('[data-settings-tab="storage"]');
   await page.waitForFunction(()=>document.querySelectorAll('#storage-kpis .storage-kpi').length===4&&!document.getElementById('storage-policy-save').disabled);
   await click('[data-storage-mode="full"]');assert.equal(await page.locator('#storage-days').inputValue(),'365');
   await click('#storage-policy-save');await page.waitForFunction(()=>document.getElementById('storage-policy-status').textContent.includes('已保存')&&!document.getElementById('storage-policy-save').disabled);

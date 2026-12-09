@@ -72,4 +72,11 @@ body>header #nav-search-toggle[aria-expanded=true]{color:var(--m-accent)!importa
  #view-overview .server-grid[data-layout=cards] .dashboard-node.glass-node{padding:12px!important}
 }
 @media(min-width:540px) and (max-width:779px){#view-overview .server-grid[data-layout=compact]{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+#view-settings .node-editor-head,#view-settings .node-edit-row{grid-template-columns:minmax(145px,1.25fr) minmax(120px,1fr) minmax(110px,1fr) minmax(58px,.45fr) minmax(180px,1.35fr)}
+#view-settings #node-cost-summary{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))!important}
+#node-cost-summary .field-hint{grid-column:1/-1}
+#view-settings #management-form input[type=checkbox]{width:16px;height:16px;accent-color:var(--m-accent)}
+@media(max-width:1380px){#view-settings .node-edit-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){#view-settings .node-edit-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){#view-settings .node-edit-row{grid-template-columns:1fr}}
 `
