@@ -133,8 +133,10 @@ func expirationKind(expires,zone string,now time.Time)string{
  return ""
 }
 func quotaKind(p PeriodTraffic)string{
- if p.QuotaGB<=0||!p.HasSamples{return ""}
- quota:=p.QuotaGB*1000000000;used:=float64(p.MonthRX)+float64(p.MonthTX)
+ has:=p.HasSamples;used:=float64(p.MonthRX)+float64(p.MonthTX)
+ if p.ResetDay>1{has=p.CycleHasSamples;used=float64(p.CycleRX)+float64(p.CycleTX)}
+ if p.QuotaGB<=0||!has{return ""}
+ quota:=p.QuotaGB*1000000000
  switch{case used>=quota:return "quota_100";case used>=quota*0.9:return "quota_90";case used>=quota*0.8:return "quota_80";default:return ""}
 }
 

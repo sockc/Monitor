@@ -11,7 +11,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
    <div><span class="summary-icon">◇</span><div><small>当前告警</small><strong id="alert-count">—</strong><button type="button" id="overview-alert-filter" class="alert-filter-shortcut" title="筛选有异常的服务器">查看</button></div></div>
   </div>
  </div>
- <div class="overview-network-strip" aria-label="全局网络汇总"><div><span>↓ 实时下载</span><strong id="overview-rx">—</strong></div><div><span>↑ 实时上传</span><strong id="overview-tx">—</strong></div><div title="各节点按其配置时区统计的本月采样流量之和；共享链路可能重复计算"><span>本月节点流量合计</span><strong id="overview-month">—</strong><small id="overview-month-coverage">等待流量数据</small></div><div class="overview-online-ratio"><span>节点在线比例</span><strong id="overview-ratio">—</strong><span class="overview-ratio-track"><i id="overview-ratio-fill"></i></span></div></div>
+ <div class="overview-network-strip" aria-label="全局网络汇总"><div><span>↓ 实时下载</span><strong id="overview-rx">—</strong></div><div><span>↑ 实时上传</span><strong id="overview-tx">—</strong></div><div title="各节点按配置时区统计的自然月采样流量之和；不受套餐重置日影响；共享链路可能重复计算"><span>本月节点流量合计</span><strong id="overview-month">—</strong><small id="overview-month-coverage">等待流量数据</small></div><div class="overview-online-ratio"><span>节点在线比例</span><strong id="overview-ratio">—</strong><span class="overview-ratio-track"><i id="overview-ratio-fill"></i></span></div></div>
  <div class="dashboard-toolbar">
   <div class="dashboard-toolbar-head">
    <div class="toolbar-label"><h3>服务器列表</h3><span id="node-visible-count" class="muted">—</span></div>
@@ -114,14 +114,15 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
     <section class="settings-card"><div class="settings-card-heading"><h3>节点流量规则</h3><p class="muted">流量汇总按采样计数，无法补齐掉线期间的数据</p></div>
      <form id="node-limits-form" class="settings-form">
       <label class="form-field form-wide"><span>选择服务器</span><select id="limit-name" aria-label="服务器节点"></select></label>
-      <label class="form-field"><span>统计时区</span><input id="limit-timezone" list="monitor-timezones" maxlength="64" placeholder="Asia/Shanghai" required><small>决定今日与本月的日期边界</small></label>
+      <label class="form-field"><span>统计时区</span><input id="limit-timezone" list="monitor-timezones" maxlength="64" placeholder="Asia/Shanghai" required><small>决定今日、自然月与套餐周期的日期边界</small></label>
       <datalist id="monitor-timezones"><option value="UTC"><option value="Asia/Shanghai"><option value="Asia/Hong_Kong"><option value="Asia/Tokyo"><option value="Europe/Amsterdam"><option value="Europe/London"><option value="America/Los_Angeles"><option value="America/New_York"></datalist>
+      <label class="form-field"><span>每月流量重置日</span><input id="limit-reset-day" type="number" min="1" max="31" step="1" value="1" required><small>1 日为自然月；短月份按月末重置。调整后根据已有采样重新计算本期，不删除历史。</small></label>
       <label class="form-field"><span>月流量额度（GB）</span><input id="limit-quota" type="number" min="0" max="1000000" step="0.1" value="0"><small>填 0 表示不启用额度告警</small></label>
       <label class="form-field"><span>到期日期</span><input id="limit-expires" type="date"><small>留空则不提醒到期</small></label>
       <div class="form-actions"><button type="submit" class="primary-btn">保存流量与到期设置</button><span id="limit-status" class="form-feedback" role="status"></span></div>
      </form>
     </section>
-    <div class="settings-note"><strong>提醒触发条件</strong><p>本月流量达到 80%、90%、100%；到期前 30、15、7 天。统计流量并非云服务商的计费数据。</p></div>
+    <div class="settings-note"><strong>提醒触发条件</strong><p>套餐周期流量达到 80%、90%、100%；到期前 30、15、7 天。统计流量并非云服务商的计费数据。</p></div>
    </div>
    <div class="settings-pane" id="settings-alerts" role="tabpanel" hidden>
     <div class="settings-pane-heading"><div><h2>告警规则</h2><p class="muted">调整触发阈值与 Webhook 通知地址</p></div></div>

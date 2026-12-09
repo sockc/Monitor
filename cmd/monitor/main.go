@@ -276,7 +276,7 @@ func main(){
   if r.Method!="POST"||!sameOrigin(r){http.Error(w,"invalid method or origin",403);return}
   r.Body=http.MaxBytesReader(w,r.Body,4096);defer r.Body.Close()
   var v NodeLimits
-  if json.NewDecoder(r.Body).Decode(&v)!=nil||!validNodeLimits(v){http.Error(w,"invalid timezone, quota or expiry",400);return}
+  if json.NewDecoder(r.Body).Decode(&v)!=nil||!validNodeLimits(v){http.Error(w,"invalid timezone, quota, reset day or expiry",400);return}
   s.Lock();defer s.Unlock();_,ok:=s.Nodes[v.Name];if !ok{http.Error(w,"unknown node",404);return}
   if e:=setNodeLimits(r.Context(),s.db,v);e!=nil{http.Error(w,"database error",500);return}
   s.periodCache.invalidate()

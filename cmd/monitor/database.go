@@ -78,7 +78,7 @@ func openDB(path string)(*sql.DB,error){
  "CREATE TABLE IF NOT EXISTS traffic_quarter(name TEXT NOT NULL, ts INTEGER NOT NULL, rx INTEGER NOT NULL DEFAULT 0, tx INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(name,ts))",
  "CREATE INDEX IF NOT EXISTS idx_traffic_quarter_ts ON traffic_quarter(ts)",
  "CREATE TABLE IF NOT EXISTS alert_monthly(name TEXT NOT NULL, month TEXT NOT NULL, kind TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(name,month,kind))",
- "CREATE TABLE IF NOT EXISTS node_limits(name TEXT PRIMARY KEY, timezone TEXT NOT NULL DEFAULT 'UTC', quota_gb REAL NOT NULL DEFAULT 0, expires_on TEXT NOT NULL DEFAULT '')",
+ "CREATE TABLE IF NOT EXISTS node_limits(name TEXT PRIMARY KEY, timezone TEXT NOT NULL DEFAULT 'UTC', quota_gb REAL NOT NULL DEFAULT 0, expires_on TEXT NOT NULL DEFAULT '', reset_day INTEGER NOT NULL DEFAULT 1 CHECK(reset_day BETWEEN 1 AND 31))",
  "CREATE TABLE IF NOT EXISTS agent_tokens(name TEXT PRIMARY KEY,hash TEXT NOT NULL)",
  "CREATE TABLE IF NOT EXISTS node_alert_policy(name TEXT PRIMARY KEY,config TEXT NOT NULL,maintenance_until INTEGER NOT NULL DEFAULT 0)",
  "CREATE TABLE IF NOT EXISTS management_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,node TEXT NOT NULL,action TEXT NOT NULL)",
@@ -117,6 +117,13 @@ func openDB(path string)(*sql.DB,error){
  if eGeo=geoRows.Err();eGeo!=nil{geoRows.Close();db.Close();return nil,eGeo};geoRows.Close()
  if !hasCountry{if _,eGeo=db.Exec("ALTER TABLE node_geo ADD COLUMN country_code TEXT NOT NULL DEFAULT ''");eGeo!=nil{db.Close();return nil,fmt.Errorf("geo migration: %w",eGeo)}}
 
+ // Additive migration: preserve existing quota, expiry and all traffic.
+ limitRows,eLimit:=db.Query("PRAGMA table_info(node_limits)")
+ if eLimit!=nil{db.Close();return nil,eLimit}
+ hasResetDay:=false
+ for limitRows.Next(){var cid,notnull,pk int;var name,typ string;var def sql.NullString;if eLimit=limitRows.Scan(&cid,&name,&typ,&notnull,&def,&pk);eLimit!=nil{limitRows.Close();db.Close();return nil,eLimit};if name=="reset_day"{hasResetDay=true}}
+ if eLimit=limitRows.Err();eLimit!=nil{limitRows.Close();db.Close();return nil,eLimit};limitRows.Close()
+ if !hasResetDay{if _,eLimit=db.Exec("ALTER TABLE node_limits ADD COLUMN reset_day INTEGER NOT NULL DEFAULT 1 CHECK(reset_day BETWEEN 1 AND 31)");eLimit!=nil{db.Close();return nil,fmt.Errorf("traffic cycle migration: %w",eLimit)}}
  return db,nil
 }
 type tokenReader interface{QueryRowContext(context.Context,string,...any)*sql.Row}
@@ -258,9 +265,10 @@ type NodeLimits struct {
  Timezone string `json:"timezone"`
  QuotaGB float64 `json:"quota_gb"`
  ExpiresOn string `json:"expires_on"`
+ ResetDay int `json:"reset_day,omitempty"` // zero means legacy client omitted the setting
 }
 func validNodeLimits(v NodeLimits)bool{
- if !validNodeName(v.Name)||v.QuotaGB<0||v.QuotaGB>1000000||v.QuotaGB!=v.QuotaGB{return false}
+ if v.ResetDay<0||v.ResetDay>31||!validNodeName(v.Name)||v.QuotaGB<0||v.QuotaGB>1000000||v.QuotaGB!=v.QuotaGB{return false}
  if len(v.Timezone)<1||len(v.Timezone)>64||strings.Contains(v.Timezone,"..")||strings.HasPrefix(v.Timezone,"/"){return false}
  for _,c:=range v.Timezone{if !((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='/'||c=='_'||c=='+'||c=='-'){return false}}
  if _,e:=time.LoadLocation(v.Timezone);e!=nil{return false}
@@ -268,13 +276,13 @@ func validNodeLimits(v NodeLimits)bool{
  return true
 }
 func setNodeLimits(ctx context.Context,db *sql.DB,v NodeLimits)error{
- _,e:=db.ExecContext(ctx,"INSERT INTO node_limits(name,timezone,quota_gb,expires_on) VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET timezone=excluded.timezone,quota_gb=excluded.quota_gb,expires_on=excluded.expires_on",v.Name,v.Timezone,v.QuotaGB,v.ExpiresOn)
+ _,e:=db.ExecContext(ctx,"INSERT INTO node_limits(name,timezone,quota_gb,expires_on,reset_day) VALUES(?,?,?,?,CASE WHEN ?=0 THEN 1 ELSE ? END) ON CONFLICT(name) DO UPDATE SET timezone=excluded.timezone,quota_gb=excluded.quota_gb,expires_on=excluded.expires_on,reset_day=CASE WHEN ?=0 THEN node_limits.reset_day ELSE excluded.reset_day END",v.Name,v.Timezone,v.QuotaGB,v.ExpiresOn,v.ResetDay,v.ResetDay,v.ResetDay)
  return e
 }
 func readNodeLimits(ctx context.Context,db *sql.DB)(map[string]NodeLimits,error){
- rows,e:=db.QueryContext(ctx,"SELECT name,timezone,quota_gb,expires_on FROM node_limits WHERE name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED')");if e!=nil{return nil,e};defer rows.Close()
+ rows,e:=db.QueryContext(ctx,"SELECT name,timezone,quota_gb,expires_on,reset_day FROM node_limits WHERE name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED')");if e!=nil{return nil,e};defer rows.Close()
  out:=map[string]NodeLimits{}
- for rows.Next(){var v NodeLimits;if e=rows.Scan(&v.Name,&v.Timezone,&v.QuotaGB,&v.ExpiresOn);e!=nil{return nil,e};out[v.Name]=v}
+ for rows.Next(){var v NodeLimits;if e=rows.Scan(&v.Name,&v.Timezone,&v.QuotaGB,&v.ExpiresOn,&v.ResetDay);e!=nil{return nil,e};out[v.Name]=v}
  return out,rows.Err()
 }
 type PeriodTraffic struct{
@@ -287,6 +295,13 @@ type PeriodTraffic struct{
  ExpiresOn string `json:"expires_on"`
  HasSamples bool `json:"has_samples"`
  ObservedBuckets int `json:"observed_buckets"`
+ ResetDay int `json:"reset_day"`
+ CycleRX uint64 `json:"cycle_rx"`
+ CycleTX uint64 `json:"cycle_tx"`
+ CycleHasSamples bool `json:"cycle_has_samples"`
+ CycleObservedBuckets int `json:"cycle_observed_buckets"`
+ CycleStart int64 `json:"cycle_start"`
+ CycleEnd int64 `json:"cycle_end"`
 }
 // One common delta policy for live counters and future aggregation.
 func trafficDelta(old,current Sample,dt int64)(rx,tx uint64,ok bool){
@@ -342,7 +357,15 @@ func ingestWithPolicy(ctx context.Context,db *sql.DB,s Sample,token,legacy strin
  if e=tx.Commit();e!=nil{return true,false,e}
  return true,true,nil
 }
-func periodTraffic(ctx context.Context,db *sql.DB)(map[string]PeriodTraffic,error){
+func periodTraffic(ctx context.Context,db *sql.DB)(map[string]PeriodTraffic,error){return periodTrafficAt(ctx,db,time.Now())}
+
+// Independently clamp each month's reset day to month end, avoiding February drift.
+func trafficCycleBounds(now time.Time,loc *time.Location,day int)(time.Time,time.Time){
+ if day<1||day>31{day=1};local:=now.In(loc)
+ boundary:=func(offset int)time.Time{first:=time.Date(local.Year(),local.Month()+time.Month(offset),1,0,0,0,0,loc);last:=time.Date(first.Year(),first.Month()+1,0,0,0,0,loc).Day();d:=day;if d>last{d=last};return time.Date(first.Year(),first.Month(),d,0,0,0,0,loc)}
+ start:=boundary(0);if local.Before(start){return boundary(-1),start};return start,boundary(1)
+}
+func periodTrafficAt(ctx context.Context,db *sql.DB,now time.Time)(map[string]PeriodTraffic,error){
  cfg,e:=readNodeLimits(ctx,db);if e!=nil{return nil,e}
  rows,e:=db.QueryContext(ctx,"SELECT name FROM (SELECT name FROM traffic_quarter UNION SELECT name FROM traffic_daily) WHERE name NOT IN (SELECT name FROM agent_tokens WHERE hash='REVOKED')");if e!=nil{return nil,e}
  names:=map[string]bool{};for name:=range cfg{names[name]=true}
@@ -352,13 +375,20 @@ func periodTraffic(ctx context.Context,db *sql.DB)(map[string]PeriodTraffic,erro
  for name:=range names{
   v:=cfg[name];if v.Timezone==""{v.Timezone="UTC"}
   loc,e:=time.LoadLocation(v.Timezone);if e!=nil{loc=time.UTC;v.Timezone="UTC"}
-  local:=time.Now().In(loc)
+  local:=now.In(loc)
   startToday:=time.Date(local.Year(),local.Month(),local.Day(),0,0,0,0,loc).Unix()
   startMonth:=time.Date(local.Year(),local.Month(),1,0,0,0,0,loc).Unix()
   nextMonth:=time.Date(local.Year(),local.Month()+1,1,0,0,0,0,loc).Unix()
-  p:=PeriodTraffic{Timezone:v.Timezone,QuotaGB:v.QuotaGB,ExpiresOn:v.ExpiresOn}
+  reset:=v.ResetDay;if reset<1||reset>31{reset=1};begin,end:=trafficCycleBounds(now,loc,reset)
+  p:=PeriodTraffic{Timezone:v.Timezone,QuotaGB:v.QuotaGB,ExpiresOn:v.ExpiresOn,ResetDay:reset,CycleStart:begin.Unix(),CycleEnd:end.Unix()}
   e=db.QueryRowContext(ctx,"SELECT COALESCE(SUM(rx),0),COALESCE(SUM(tx),0),COUNT(*),COALESCE(SUM(CASE WHEN ts>=? THEN rx ELSE 0 END),0),COALESCE(SUM(CASE WHEN ts>=? THEN tx ELSE 0 END),0) FROM traffic_quarter WHERE name=? AND ts>=? AND ts<?",startToday,startToday,name,startMonth,nextMonth).Scan(&p.MonthRX,&p.MonthTX,&p.ObservedBuckets,&p.TodayRX,&p.TodayTX)
   if e!=nil{return nil,e};p.HasSamples=p.ObservedBuckets>0
+  // Existing calendar fields remain unchanged; cycles fit within quarter retention.
+  if reset==1{p.CycleRX=p.MonthRX;p.CycleTX=p.MonthTX;p.CycleObservedBuckets=p.ObservedBuckets}else{
+   e=db.QueryRowContext(ctx,"SELECT COALESCE(SUM(rx),0),COALESCE(SUM(tx),0),COUNT(*) FROM traffic_quarter WHERE name=? AND ts>=? AND ts<?",name,p.CycleStart,p.CycleEnd).Scan(&p.CycleRX,&p.CycleTX,&p.CycleObservedBuckets)
+   if e!=nil{return nil,e}
+  }
+  p.CycleHasSamples=p.CycleObservedBuckets>0
   out[name]=p
  }
  return out,nil
