@@ -49,7 +49,16 @@ func configuredUpgradeTarget()string{
  if os.Getenv("MONITOR_REMOTE_UPGRADE_ENABLED")!="1"||target!=monitorVersion{return ""}
  if _,ok:=parseReleaseVersion(target);!ok{return ""};return target
 }
-func upgradePlatform(n Node)bool{return strings.EqualFold(n.OS,"linux")&&(n.Arch=="amd64"||n.Arch=="arm64")}
+func upgradePlatform(n Node)bool{
+ if n.Arch!="amd64"&&n.Arch!="arm64"{return false}
+ osName:=strings.ToLower(strings.TrimSpace(n.OS))
+ // Existing Agent reports os-release PRETTY_NAME, not runtime.GOOS.
+ // The local worker will independently verify a supported systemd installation.
+ for _,prefix:=range []string{"linux","ubuntu","debian","fedora","centos","rocky linux","almalinux","red hat","oracle linux","opensuse","suse linux","arch linux","amazon linux","raspbian","raspberry pi os"}{
+  if osName==prefix||strings.HasPrefix(osName,prefix+" "){return true}
+ }
+ return false
+}
 func upgradeVersionStatus(version,target string)string{
  cmp,ok:=compareReleaseVersion(version,target);if !ok{return "unknown"};if cmp<0{return "older"};if cmp>0{return "newer"};return "current"
 }

@@ -1,5 +1,10 @@
 package main
 import("context";"path/filepath";"strings";"testing";"time";"net/http";"net/http/httptest")
+func TestUpgradePlatform(t *testing.T){
+ for _,name:=range []string{"Linux","Debian GNU/Linux 12 (bookworm)","Ubuntu 24.04 LTS","Rocky Linux 9.5","AlmaLinux 9.5"}{if !upgradePlatform(Node{Sample:Sample{OS:name,Arch:"amd64"}}){t.Fatal(name)}}
+ for _,name:=range []string{"OpenWrt 24.10","Windows Server 2025","Darwin","Unknown"}{if upgradePlatform(Node{Sample:Sample{OS:name,Arch:"arm64"}}){t.Fatal(name)}}
+ if upgradePlatform(Node{Sample:Sample{OS:"Debian GNU/Linux 12",Arch:"386"}}){t.Fatal("unsupported arch")}
+}
 func TestUpgradeVersionComparison(t *testing.T){
  for _,p:=range []struct{a,b string;want int}{{"v0.9.9","v0.9.21.1",-1},{"v0.9.21.1","v0.9.22",-1},{"v0.9.22","v0.9.22.0",0},{"v1.0.0","v0.9.22",1}}{if v,ok:=compareReleaseVersion(p.a,p.b);!ok||v!=p.want{t.Fatal(p,v,ok)}}
  for _,bad:=range []string{"","v0.9","v0.9.22-rc","v0.09.22","v0.9.22/../../evil","v0.9.+22","v0.9.22.0.1"}{if _,ok:=parseReleaseVersion(bad);ok{t.Fatal(bad)}}
@@ -13,7 +18,7 @@ func TestUpgradeAtomicBatchAndReceipts(t *testing.T){
  u:=&upgradeService{s:s,target:monitorVersion,caps:map[string]upgradeCap{}}
  worker:=strings.Repeat("a",64)
  for _,name:=range []string{"a","b","c","d"}{hash:=digest("token-"+name);if _,e=db.Exec("INSERT INTO agent_tokens(name,hash) VALUES(?,?)",name,hash);e!=nil{t.Fatal(e)}
- s.Nodes[name]=Node{Sample:Sample{Name:name,OS:"linux",Arch:"amd64",AgentVersion:"v0.1.0"},LastSeen:time.Unix(now,0)}
+ s.Nodes[name]=Node{Sample:Sample{Name:name,OS:"Debian GNU/Linux 12 (bookworm)",Arch:"amd64",AgentVersion:"v0.1.0"},LastSeen:time.Unix(now,0)}
  if a,e:=u.poll(ctx,upgradePoll{name,monitorVersion,worker},hash,now);e!=nil||a!=nil{t.Fatal(a,e)}}
  if _,e=u.create(ctx,[]string{"a","a"},now);e==nil{t.Fatal("duplicate names")}
  if _,e=u.create(ctx,[]string{"a","missing"},now);e==nil{t.Fatal("partial batch")}
