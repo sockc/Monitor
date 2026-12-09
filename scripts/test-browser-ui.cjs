@@ -66,7 +66,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   }
   await page.locator('#node-search').fill('路由器');await count(1);
   await page.locator('#node-search').fill('');await count(4);
-  await page.locator('#nodes [data-node="n-online"]').click({position:{x:50,y:30}});
+  await page.locator('#nodes [data-node="n-online"] .identity-text').click();
   await page.waitForFunction(()=>!document.getElementById('view-detail').hidden&&document.getElementById('detail-chart-status').textContent.includes('12'));
   assert.ok(await page.locator('#detail-metrics .detail-meter').count()===3);
   await page.locator('#detail-chart').focus();await page.keyboard.press('End');
