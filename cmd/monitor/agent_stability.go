@@ -40,7 +40,7 @@ func registerAgentStability(mux *http.ServeMux,s *Store,legacy string,authorized
    if !strings.HasPrefix(r.Header.Get("Authorization"),"Bearer "){http.Error(w,"unauthorized",401);return}
    ctx,cancel:=context.WithTimeout(r.Context(),4*time.Second);defer cancel()
    s.Lock();defer s.Unlock()
-   if n,ok:=s.Nodes[b.Name];!ok||n.LastSeen.IsZero(){http.Error(w,"unknown node",404);return}
+   if n,ok:=s.Nodes[b.Name];!ok||n.LastSeen.IsZero(){http.Error(w,"unauthorized",401);return}
    status,e:=saveAgentStability(ctx,s.db,b,strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer "),legacy,time.Now())
    if e!=nil||status!=204{http.Error(w,http.StatusText(status),status);return}
    w.Header().Set("X-Monitor-Stability-Ack","1");w.WriteHeader(204);return

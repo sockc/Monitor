@@ -62,11 +62,11 @@ func NewJournal(dir,server,name,token,boot string)*Journal{
  if dir==""{return j}
  if dir=="/tmp/monitor-agent-stability"{_ = os.Mkdir(dir,0700)}
  info,e:=os.Lstat(dir)
- if e!=nil||!info.IsDir()||info.Mode()&os.ModeSymlink!=0||(runtime.GOOS!="windows"&&info.Mode().Perm()&0077!=0){log.Print("Agent stability journal unavailable; using memory only");return j}
+ if e!=nil||!info.IsDir()||info.Mode()&os.ModeSymlink!=0||!privateOwned(info){log.Print("Agent stability journal unavailable; using memory only");return j}
  j.path=filepath.Join(dir,"stability-v1.json")
  info,e=os.Lstat(j.path)
  if os.IsNotExist(e){return j}
- if e!=nil||!info.Mode().IsRegular()||info.Size()>MaxFile||(runtime.GOOS!="windows"&&info.Mode().Perm()&0077!=0){j.path="";log.Print("Agent stability journal unsafe; using memory only");return j}
+ if e!=nil||!info.Mode().IsRegular()||info.Size()>MaxFile||!privateOwned(info){j.path="";log.Print("Agent stability journal unsafe; using memory only");return j}
  f,e:=os.Open(j.path);if e!=nil{j.path="";return j};defer f.Close()
  var old state
  if e=json.NewDecoder(io.LimitReader(f,MaxFile)).Decode(&old);e!=nil||len(old.Pending)>MaxQueue{j.path="";log.Print("Agent stability journal invalid; using memory only");return j}
@@ -90,6 +90,7 @@ func (j *Journal)save(){
   if e==nil{e=f.Sync()}
   if ce:=f.Close();e==nil{e=ce}
   if e==nil{e=os.Rename(name,j.path)}
+  if e==nil{e=syncParent(filepath.Dir(j.path))}
  }
  if e!=nil&&!j.warned{j.warned=true;log.Print("Agent stability journal write failed; pending events remain in memory")}
  if e==nil{j.warned=false}

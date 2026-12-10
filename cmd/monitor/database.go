@@ -129,6 +129,10 @@ func openDB(path string)(*sql.DB,error){
  for limitRows.Next(){var cid,notnull,pk int;var name,typ string;var def sql.NullString;if eLimit=limitRows.Scan(&cid,&name,&typ,&notnull,&def,&pk);eLimit!=nil{limitRows.Close();db.Close();return nil,eLimit};if name=="reset_day"{hasResetDay=true}}
  if eLimit=limitRows.Err();eLimit!=nil{limitRows.Close();db.Close();return nil,eLimit};limitRows.Close()
  if !hasResetDay{if _,eLimit=db.Exec("ALTER TABLE node_limits ADD COLUMN reset_day INTEGER NOT NULL DEFAULT 1 CHECK(reset_day BETWEEN 1 AND 31)");eLimit!=nil{db.Close();return nil,fmt.Errorf("traffic cycle migration: %w",eLimit)}}
+ // Phase-two candidate databases may already have the boot table.
+ var bootIDColumn int
+ if err=db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('boot_cycles') WHERE name='boot_id'").Scan(&bootIDColumn);err!=nil{db.Close();return nil,err}
+ if bootIDColumn==0{if _,err=db.Exec("ALTER TABLE boot_cycles ADD COLUMN boot_id TEXT NOT NULL DEFAULT ''");err!=nil{db.Close();return nil,fmt.Errorf("boot ID migration: %w",err)}}
  return db,nil
 }
 type tokenReader interface{QueryRowContext(context.Context,string,...any)*sql.Row}
