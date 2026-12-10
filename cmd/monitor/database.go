@@ -64,9 +64,11 @@ func openDB(path string)(*sql.DB,error){
  "CREATE TABLE IF NOT EXISTS traffic_baseline(name TEXT PRIMARY KEY,ts INTEGER NOT NULL,payload TEXT NOT NULL)",
  "CREATE TABLE IF NOT EXISTS heartbeat_minutes(name TEXT NOT NULL,ts INTEGER NOT NULL,PRIMARY KEY(name,ts))",
  "CREATE INDEX IF NOT EXISTS idx_heartbeat_minutes_ts ON heartbeat_minutes(ts)",
- "CREATE TABLE IF NOT EXISTS boot_cycles(name TEXT NOT NULL,id INTEGER NOT NULL,boot_estimate INTEGER NOT NULL,first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,last_uptime INTEGER NOT NULL,ended_at INTEGER NOT NULL DEFAULT 0,close_reason TEXT NOT NULL DEFAULT '',gap_count INTEGER NOT NULL DEFAULT 0,gap_seconds INTEGER NOT NULL DEFAULT 0,longest_gap INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(name,id))",
+ "CREATE TABLE IF NOT EXISTS boot_cycles(name TEXT NOT NULL,id INTEGER NOT NULL,boot_estimate INTEGER NOT NULL,first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,last_uptime INTEGER NOT NULL,ended_at INTEGER NOT NULL DEFAULT 0,close_reason TEXT NOT NULL DEFAULT '',gap_count INTEGER NOT NULL DEFAULT 0,gap_seconds INTEGER NOT NULL DEFAULT 0,longest_gap INTEGER NOT NULL DEFAULT 0,boot_id TEXT NOT NULL DEFAULT '',PRIMARY KEY(name,id))",
  "CREATE UNIQUE INDEX IF NOT EXISTS boot_cycle_active ON boot_cycles(name) WHERE close_reason=''",
  "CREATE TABLE IF NOT EXISTS boot_gaps(name TEXT NOT NULL,cycle_id INTEGER NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL,cause TEXT NOT NULL DEFAULT 'unknown',PRIMARY KEY(name,cycle_id,start))",
+ "CREATE TABLE IF NOT EXISTS agent_stability_events(name TEXT NOT NULL,id TEXT NOT NULL,credential_hash TEXT NOT NULL,boot_id TEXT NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL,start_uptime INTEGER NOT NULL,end_uptime INTEGER NOT NULL,kind TEXT NOT NULL,interrupted INTEGER NOT NULL,received INTEGER NOT NULL,PRIMARY KEY(name,id))",
+ "CREATE INDEX IF NOT EXISTS agent_stability_recent ON agent_stability_events(name,end DESC,id)",
  "CREATE TABLE IF NOT EXISTS resource_history(name TEXT NOT NULL,span INTEGER NOT NULL,ts INTEGER NOT NULL,expires INTEGER NOT NULL,n INTEGER NOT NULL,cpu_sum REAL NOT NULL,mem_sum REAL NOT NULL,disk_sum REAL NOT NULL,cpu_min REAL NOT NULL,cpu_max REAL NOT NULL,mem_min REAL NOT NULL,mem_max REAL NOT NULL,disk_min REAL NOT NULL,disk_max REAL NOT NULL,PRIMARY KEY(name,span,ts,expires))",
  "CREATE INDEX IF NOT EXISTS idx_resource_history_span_ts ON resource_history(span,ts)",
  "CREATE INDEX IF NOT EXISTS idx_resource_history_expires ON resource_history(expires)",
@@ -224,6 +226,7 @@ func removeNode(ctx context.Context,db *sql.DB,name string)error{
  if _,err=tx.ExecContext(ctx,"DELETE FROM heartbeat_minutes WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM boot_gaps WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM boot_cycles WHERE name=?",name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM agent_stability_events WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM traffic_baseline WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM legacy_history_traffic WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM legacy_history_baseline WHERE name=?",name);err!=nil{return err}
@@ -258,6 +261,7 @@ func renameNode(ctx context.Context,db *sql.DB,old,new string)error{
  if err=closeBootCycleTx(ctx,tx,old,"identity_renamed");err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE boot_gaps SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE boot_cycles SET name=? WHERE name=?",new,old);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE agent_stability_events SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE traffic_baseline SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE legacy_history_traffic SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE legacy_history_baseline SET name=? WHERE name=?",new,old);err!=nil{return err}

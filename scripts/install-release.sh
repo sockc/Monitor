@@ -99,7 +99,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-$( [[ "$MODE" == server ]] && echo StateDirectory=monitor || true )
+$( if [[ "$MODE" == server ]];then echo StateDirectory=monitor;else printf 'StateDirectory=monitor-agent\nStateDirectoryMode=0700\n';fi )
 
 [Install]
 WantedBy=multi-user.target

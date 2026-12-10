@@ -21,6 +21,7 @@ const (
 // These gaps are missing successful reports, not confirmed Internet outages.
 type PersistentBootCycle struct {
  ID int64 `json:"id"`
+ BootID string `json:"boot_id,omitempty"`
  BootEstimate int64 `json:"boot_estimate"`
  FirstSeen int64 `json:"first_seen"`
  LastSeen int64 `json:"last_seen"`
@@ -47,12 +48,12 @@ type PersistentBootStats struct {
  UnconfirmedSeconds int64 `json:"unconfirmed_seconds,omitempty"`
 }
 
-const bootCycleColumns="id,boot_estimate,first_seen,last_seen,last_uptime,ended_at,close_reason,gap_count,gap_seconds,longest_gap"
+const bootCycleColumns="id,boot_estimate,first_seen,last_seen,last_uptime,ended_at,close_reason,gap_count,gap_seconds,longest_gap,boot_id"
 
 type bootCycleScanner interface { Scan(...any) error }
 func scanBootCycle(row bootCycleScanner)(PersistentBootCycle,error){
  var c PersistentBootCycle
- e:=row.Scan(&c.ID,&c.BootEstimate,&c.FirstSeen,&c.LastSeen,&c.LastUptime,&c.EndedAt,&c.CloseReason,&c.GapCount,&c.GapSeconds,&c.LongestGap)
+ e:=row.Scan(&c.ID,&c.BootEstimate,&c.FirstSeen,&c.LastSeen,&c.LastUptime,&c.EndedAt,&c.CloseReason,&c.GapCount,&c.GapSeconds,&c.LongestGap,&c.BootID)
  return c,e
 }
 func bootAbs(x int64)int64{if x<0{return -x};return x}
@@ -80,7 +81,7 @@ func observeBootCycleTx(ctx context.Context,tx *sql.Tx,s Sample)error{
   // uncertain boot boundary. Never count the interval across that boundary.
   dt,du:=ts-prev.LastSeen,u-prev.LastUptime
   reason:=""
-  if du< -2{reason="uptime_reset"}else if bootAbs(dt-du)>bootStepTolerance||bootAbs(estimate-prev.BootEstimate)>bootEstimateAnchorTolerance{reason="continuity_uncertain"}
+  if prev.BootID!=""&&s.BootID!=""&&prev.BootID!=s.BootID{reason="boot_id_changed"}else if du< -2{reason="uptime_reset"}else if bootAbs(dt-du)>bootStepTolerance||bootAbs(estimate-prev.BootEstimate)>bootEstimateAnchorTolerance{reason="continuity_uncertain"}
   if reason==""{
    gap:=int64(0)
    if dt>=bootGapThresholdSeconds{
@@ -89,14 +90,14 @@ func observeBootCycleTx(ctx context.Context,tx *sql.Tx,s Sample)error{
     // Bounded details; lifetime cycle totals survive detail pruning.
     if _,e=tx.ExecContext(ctx,"DELETE FROM boot_gaps WHERE name=? AND cycle_id=? AND start NOT IN (SELECT start FROM boot_gaps WHERE name=? AND cycle_id=? ORDER BY start DESC LIMIT ?)",s.Name,prev.ID,s.Name,prev.ID,bootCycleGapLimit);e!=nil{return e}
    }
-   _,e=tx.ExecContext(ctx,"UPDATE boot_cycles SET last_seen=?,last_uptime=?,gap_count=gap_count+CASE WHEN ?>0 THEN 1 ELSE 0 END,gap_seconds=gap_seconds+?,longest_gap=MAX(longest_gap,?) WHERE name=? AND id=?",ts,u,gap,gap,gap,s.Name,prev.ID)
+   _,e=tx.ExecContext(ctx,"UPDATE boot_cycles SET last_seen=?,last_uptime=?,boot_id=CASE WHEN boot_id='' THEN ? ELSE boot_id END,gap_count=gap_count+CASE WHEN ?>0 THEN 1 ELSE 0 END,gap_seconds=gap_seconds+?,longest_gap=MAX(longest_gap,?) WHERE name=? AND id=?",ts,u,s.BootID,gap,gap,gap,s.Name,prev.ID)
    return e
   }
   if e=closeBootCycleTx(ctx,tx,s.Name,reason);e!=nil{return e}
  }
  // No retrospective seed: existing minute-derived history has different
  // precision and may include an uncertain prefix. Keep it separate.
- if _,e=tx.ExecContext(ctx,"INSERT INTO boot_cycles(name,id,boot_estimate,first_seen,last_seen,last_uptime) VALUES(?,?,?,?,?,?)",s.Name,ts,estimate,ts,ts,u);e!=nil{return e}
+ if _,e=tx.ExecContext(ctx,"INSERT INTO boot_cycles(name,id,boot_estimate,first_seen,last_seen,last_uptime,boot_id) VALUES(?,?,?,?,?,?,?)",s.Name,ts,estimate,ts,ts,u,s.BootID);e!=nil{return e}
  // Keep the latest 16 observed periods including the active period.
  if _,e=tx.ExecContext(ctx,"DELETE FROM boot_gaps WHERE name=? AND cycle_id IN (SELECT id FROM boot_cycles WHERE name=? ORDER BY id DESC LIMIT -1 OFFSET ?)",s.Name,s.Name,bootCycleHistoryLimit);e!=nil{return e}
  _,e=tx.ExecContext(ctx,"DELETE FROM boot_cycles WHERE name=? AND id IN (SELECT id FROM boot_cycles WHERE name=? ORDER BY id DESC LIMIT -1 OFFSET ?)",s.Name,s.Name,bootCycleHistoryLimit)

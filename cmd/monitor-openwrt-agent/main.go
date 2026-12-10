@@ -20,6 +20,7 @@ import (
  "time"
 
  "github.com/sockc/Monitor/internal/netprobe"
+ "github.com/sockc/Monitor/internal/agentstability"
 )
 
 var version = "dev"
@@ -36,6 +37,7 @@ type sample struct {
  OS string `json:"os"`
  Arch string `json:"arch"`
  AgentVersion string `json:"agent_version"`
+ BootID string `json:"boot_id,omitempty"`
  NetworkRTTMS *float64 `json:"network_rtt_ms,omitempty"`
  NetworkFailurePercent *float64 `json:"network_failure_percent,omitempty"`
  NetworkICMPLossPercent *float64 `json:"network_icmp_loss_percent,omitempty"`
@@ -111,13 +113,15 @@ func readConfig(path string)(config,error) {
  if c.Interval==0{c.Interval=10};if c.Interval<5||c.Interval>300{return c,errors.New("interval_seconds must be 5..300")}
  return c,nil
 }
+type reportStatusError struct{status int}
+func (e reportStatusError)Error()string{return fmt.Sprintf("ingest HTTP %d",e.status)}
 func report(parent context.Context,client *http.Client,c config,s sample)error {
  b,e:=json.Marshal(s);if e!=nil{return e}
  ctx,cancel:=context.WithTimeout(parent,10*time.Second);defer cancel()
  req,e:=http.NewRequestWithContext(ctx,http.MethodPost,strings.TrimRight(c.Server,"/")+"/api/v1/ingest",bytes.NewReader(b));if e!=nil{return e}
  req.Header.Set("Authorization","Bearer "+c.Token);req.Header.Set("Content-Type","application/json")
  resp,e:=client.Do(req);if e!=nil{return e};defer resp.Body.Close();io.Copy(io.Discard,io.LimitReader(resp.Body,512))
- if resp.StatusCode!=http.StatusNoContent{return fmt.Errorf("ingest HTTP %d",resp.StatusCode)};return nil
+ if resp.StatusCode!=http.StatusNoContent{return reportStatusError{resp.StatusCode}};return nil
 }
 func main(){
  file:=flag.String("config","/etc/monitor-agent.json","owner-only JSON configuration")
@@ -133,12 +137,15 @@ func main(){
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
  qualitySampler.Start(ctx,c.Server)
  log.Printf("OpenWrt monitor agent %s started",version)
+ journal:=agentstability.NewJournal("/tmp/monitor-agent-stability",c.Server,c.Name,c.Token,agentstability.SystemBootID())
  failures:=0
  for ctx.Err()==nil {
-  s,next:=collect(c.Name,prev);prev=next
+  s,next:=collect(c.Name,prev);prev=next;s.BootID=journal.BootID()
   quality:=qualitySampler.Snapshot();s.NetworkRTTMS=quality.RTTMS;s.NetworkFailurePercent=quality.FailurePercent;s.NetworkICMPLossPercent=quality.ICMPLossPercent;s.NetworkCheckedAt=quality.CheckedAt
   delay:=time.Duration(c.Interval)*time.Second
+  attempt:=time.Now()
   if e:=report(ctx,client,c,s);e!=nil{
+   if ctx.Err()==nil{kind:="transport";var rejected reportStatusError;if errors.As(e,&rejected){kind="http"};journal.Failure(attempt,s.Uptime,kind)}
    failures++
    if failures==1||failures%10==0{log.Printf("report failed (%d): %v",failures,e)}
    // Backoff avoids a request storm while the router has no Internet.
@@ -147,6 +154,7 @@ func main(){
   }else{
    if failures>0{log.Printf("connection recovered after %d failed reports",failures)}
    failures=0
+   journal.Recovery(time.Now(),s.Uptime);journal.Flush(ctx,c.Server,c.Name,c.Token)
   }
   timer:=time.NewTimer(delay)
   select{case <-ctx.Done():timer.Stop();return;case <-timer.C:}

@@ -15,6 +15,7 @@ import (
  "time"
 
  "github.com/sockc/Monitor/internal/netprobe"
+ "github.com/sockc/Monitor/internal/agentstability"
 )
 func runAgent(server,name,token string,interval time.Duration){runAgentContext(context.Background(),server,name,token,interval)}
 func runAgentContext(parent context.Context,server,name,token string,interval time.Duration){
@@ -51,8 +52,10 @@ func runAgentContext(parent context.Context,server,name,token string,interval ti
    select{case <-parent.Done():timer.Stop();return;case <-timer.C:}
   }
  }()}
+ journal:=agentstability.NewJournal(agentstability.DefaultDir(),server,name,token,agentstability.SystemBootID())
  send:=func()bool{
-  sample,next:=collect(name,prev);prev=next;sample.AgentVersion=monitorVersion
+  sample,next:=collect(name,prev);prev=next;sample.AgentVersion=monitorVersion;sample.BootID=journal.BootID()
+  attempt:=time.Now()
   mu.RLock();snapshot:=current;mu.RUnlock()
   sample.PublicIP=snapshot.geo.IP;sample.AutoLocation=snapshot.geo.Location;sample.CountryCode=snapshot.geo.CountryCode
   sample.PublicIPv4=snapshot.ipv4;sample.PublicIPv6=snapshot.ipv6
@@ -61,8 +64,11 @@ func runAgentContext(parent context.Context,server,name,token string,interval ti
   ctx,cancel:=context.WithTimeout(parent,10*time.Second);defer cancel()
   req,e:=http.NewRequestWithContext(ctx,"POST",strings.TrimRight(server,"/")+"/api/v1/ingest",bytes.NewReader(b));if e!=nil{log.Print(e);return false}
   req.Header.Set("Authorization","Bearer "+token);req.Header.Set("Content-Type","application/json")
-  resp,e:=client.Do(req);if e!=nil{if parent.Err()==nil{log.Printf("report: %v",e)};return false};defer resp.Body.Close();io.Copy(io.Discard,io.LimitReader(resp.Body,1024))
-  if resp.StatusCode!=204{log.Printf("server rejected sample: HTTP %d",resp.StatusCode);return false};return true
+  resp,e:=client.Do(req);if e!=nil{if parent.Err()==nil{journal.Failure(attempt,sample.Uptime,"transport");log.Printf("report: %v",e)};return false};defer resp.Body.Close();io.Copy(io.Discard,io.LimitReader(resp.Body,1024))
+  if resp.StatusCode!=204{if parent.Err()==nil{journal.Failure(attempt,sample.Uptime,"http")};log.Printf("server rejected sample: HTTP %d",resp.StatusCode);return false}
+  journal.Recovery(time.Now(),sample.Uptime)
+  journal.Flush(parent,server,name,token)
+  return true
  }
  if agentRestartOptIn(){go runAgentOperations(parent,server,name,token)}
  log.Printf("agent %s started",name)
