@@ -38,6 +38,7 @@ type sample struct {
  Arch string `json:"arch"`
  AgentVersion string `json:"agent_version"`
  BootID string `json:"boot_id,omitempty"`
+ ReportIntervalSeconds int64 `json:"report_interval_seconds,omitempty"`
  NetworkRTTMS *float64 `json:"network_rtt_ms,omitempty"`
  NetworkFailurePercent *float64 `json:"network_failure_percent,omitempty"`
  NetworkICMPLossPercent *float64 `json:"network_icmp_loss_percent,omitempty"`
@@ -140,7 +141,7 @@ func main(){
  journal:=agentstability.NewJournal("/tmp/monitor-agent-stability",c.Server,c.Name,c.Token,agentstability.SystemBootID())
  failures:=0
  for ctx.Err()==nil {
-  s,next:=collect(c.Name,prev);prev=next;s.BootID=journal.BootID()
+  s,next:=collect(c.Name,prev);prev=next;s.BootID=journal.BootID();s.ReportIntervalSeconds=int64(c.Interval)
   quality:=qualitySampler.Snapshot();s.NetworkRTTMS=quality.RTTMS;s.NetworkFailurePercent=quality.FailurePercent;s.NetworkICMPLossPercent=quality.ICMPLossPercent;s.NetworkCheckedAt=quality.CheckedAt
   delay:=time.Duration(c.Interval)*time.Second
   attempt:=time.Now()

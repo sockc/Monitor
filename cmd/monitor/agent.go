@@ -54,7 +54,7 @@ func runAgentContext(parent context.Context,server,name,token string,interval ti
  }()}
  journal:=agentstability.NewJournal(agentstability.DefaultDir(),server,name,token,agentstability.SystemBootID())
  send:=func()bool{
-  sample,next:=collect(name,prev);prev=next;sample.AgentVersion=monitorVersion;sample.BootID=journal.BootID()
+  sample,next:=collect(name,prev);prev=next;sample.AgentVersion=monitorVersion;sample.BootID=journal.BootID();sample.ReportIntervalSeconds=int64(interval/time.Second);if interval%time.Second!=0{sample.ReportIntervalSeconds++}
   attempt:=time.Now()
   mu.RLock();snapshot:=current;mu.RUnlock()
   sample.PublicIP=snapshot.geo.IP;sample.AutoLocation=snapshot.geo.Location;sample.CountryCode=snapshot.geo.CountryCode

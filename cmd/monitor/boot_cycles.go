@@ -33,6 +33,7 @@ type PersistentBootCycle struct {
  LongestGap int64 `json:"longest_gap_seconds"`
  ServerOverlapCount int64 `json:"server_overlap_count"`
  ServerOverlapSeconds int64 `json:"server_overlap_seconds"`
+ ReportIntervalSeconds int64 `json:"report_interval_seconds,omitempty"`
 }
 type PersistentBootGap struct {
  Start int64 `json:"start"`
@@ -51,15 +52,18 @@ type PersistentBootStats struct {
  UnconfirmedSeconds int64 `json:"unconfirmed_seconds,omitempty"`
 }
 
-const bootCycleColumns="id,boot_estimate,first_seen,last_seen,last_uptime,ended_at,close_reason,gap_count,gap_seconds,longest_gap,boot_id,server_overlap_count,server_overlap_seconds"
+const bootCycleColumns="id,boot_estimate,first_seen,last_seen,last_uptime,ended_at,close_reason,gap_count,gap_seconds,longest_gap,boot_id,server_overlap_count,server_overlap_seconds,report_interval_seconds"
 
 type bootCycleScanner interface { Scan(...any) error }
 func scanBootCycle(row bootCycleScanner)(PersistentBootCycle,error){
  var c PersistentBootCycle
- e:=row.Scan(&c.ID,&c.BootEstimate,&c.FirstSeen,&c.LastSeen,&c.LastUptime,&c.EndedAt,&c.CloseReason,&c.GapCount,&c.GapSeconds,&c.LongestGap,&c.BootID,&c.ServerOverlapCount,&c.ServerOverlapSeconds)
+ e:=row.Scan(&c.ID,&c.BootEstimate,&c.FirstSeen,&c.LastSeen,&c.LastUptime,&c.EndedAt,&c.CloseReason,&c.GapCount,&c.GapSeconds,&c.LongestGap,&c.BootID,&c.ServerOverlapCount,&c.ServerOverlapSeconds,&c.ReportIntervalSeconds)
  return c,e
 }
 func bootAbs(x int64)int64{if x<0{return -x};return x}
+// Accommodate intentionally slow reporting and normal request latency.
+// Missing legacy metadata retains the historic 60-second rule.
+func bootThreshold(interval int64)int64{if interval<1||interval>86400{return bootGapThresholdSeconds};return max(bootGapThresholdSeconds,2*interval+15)}
 
 func closeBootCycleTx(ctx context.Context,tx *sql.Tx,name,reason string)error{
  // The exact shutdown/reboot instant is unknown. End coverage at the
@@ -76,6 +80,8 @@ func observeBootCycleTx(ctx context.Context,tx *sql.Tx,s Sample)error{
  }
  ts,u:=s.Timestamp.Unix(),int64(s.Uptime)
  estimate:=ts-u
+ interval:=s.ReportIntervalSeconds
+ if interval<0||interval>86400{interval=0}
  prev,e:=scanBootCycle(tx.QueryRowContext(ctx,"SELECT "+bootCycleColumns+" FROM boot_cycles WHERE name=? AND close_reason=''",s.Name))
  if e!=nil&&e!=sql.ErrNoRows{return e}
  if e==nil{
@@ -87,7 +93,8 @@ func observeBootCycleTx(ctx context.Context,tx *sql.Tx,s Sample)error{
   if prev.BootID!=""&&s.BootID!=""&&prev.BootID!=s.BootID{reason="boot_id_changed"}else if du< -2{reason="uptime_reset"}else if bootAbs(dt-du)>bootStepTolerance||bootAbs(estimate-prev.BootEstimate)>bootEstimateAnchorTolerance{reason="continuity_uncertain"}
   if reason==""{
    gap,serverSeconds,serverCount:=int64(0),int64(0),int64(0)
-   if dt>=bootGapThresholdSeconds{
+   if interval==0{interval=prev.ReportIntervalSeconds}
+   if dt>=max(bootThreshold(interval),bootThreshold(prev.ReportIntervalSeconds)){
     gap=dt
     cause:="unknown"
     serverSeconds,e=serverOverlapTx(ctx,tx,prev.LastSeen,ts)
@@ -98,14 +105,14 @@ func observeBootCycleTx(ctx context.Context,tx *sql.Tx,s Sample)error{
     // Bounded details; lifetime cycle totals survive detail pruning.
     if _,e=tx.ExecContext(ctx,"DELETE FROM boot_gaps WHERE name=? AND cycle_id=? AND start NOT IN (SELECT start FROM boot_gaps WHERE name=? AND cycle_id=? ORDER BY start DESC LIMIT ?)",s.Name,prev.ID,s.Name,prev.ID,bootCycleGapLimit);e!=nil{return e}
    }
-   _,e=tx.ExecContext(ctx,"UPDATE boot_cycles SET last_seen=?,last_uptime=?,boot_id=CASE WHEN boot_id='' THEN ? ELSE boot_id END,gap_count=gap_count+CASE WHEN ?>0 THEN 1 ELSE 0 END,gap_seconds=gap_seconds+?,longest_gap=MAX(longest_gap,?),server_overlap_count=server_overlap_count+?,server_overlap_seconds=server_overlap_seconds+? WHERE name=? AND id=?",ts,u,s.BootID,gap,gap,gap,serverCount,serverSeconds,s.Name,prev.ID)
+   _,e=tx.ExecContext(ctx,"UPDATE boot_cycles SET last_seen=?,last_uptime=?,boot_id=CASE WHEN boot_id='' THEN ? ELSE boot_id END,gap_count=gap_count+CASE WHEN ?>0 THEN 1 ELSE 0 END,gap_seconds=gap_seconds+?,longest_gap=MAX(longest_gap,?),server_overlap_count=server_overlap_count+?,server_overlap_seconds=server_overlap_seconds+?,report_interval_seconds=? WHERE name=? AND id=?",ts,u,s.BootID,gap,gap,gap,serverCount,serverSeconds,interval,s.Name,prev.ID)
    return e
   }
   if e=closeBootCycleTx(ctx,tx,s.Name,reason);e!=nil{return e}
  }
  // No retrospective seed: existing minute-derived history has different
  // precision and may include an uncertain prefix. Keep it separate.
- if _,e=tx.ExecContext(ctx,"INSERT INTO boot_cycles(name,id,boot_estimate,first_seen,last_seen,last_uptime,boot_id) VALUES(?,?,?,?,?,?,?)",s.Name,ts,estimate,ts,ts,u,s.BootID);e!=nil{return e}
+ if _,e=tx.ExecContext(ctx,"INSERT INTO boot_cycles(name,id,boot_estimate,first_seen,last_seen,last_uptime,boot_id,report_interval_seconds) VALUES(?,?,?,?,?,?,?,?)",s.Name,ts,estimate,ts,ts,u,s.BootID,interval);e!=nil{return e}
  // Keep the latest 16 observed periods including the active period.
  if _,e=tx.ExecContext(ctx,"DELETE FROM boot_gaps WHERE name=? AND cycle_id IN (SELECT id FROM boot_cycles WHERE name=? ORDER BY id DESC LIMIT -1 OFFSET ?)",s.Name,s.Name,bootCycleHistoryLimit);e!=nil{return e}
  _,e=tx.ExecContext(ctx,"DELETE FROM boot_cycles WHERE name=? AND id IN (SELECT id FROM boot_cycles WHERE name=? ORDER BY id DESC LIMIT -1 OFFSET ?)",s.Name,s.Name,bootCycleHistoryLimit)
@@ -128,7 +135,8 @@ func queryPersistentBootStats(ctx context.Context,db *sql.DB,name string,now tim
  if e=rows.Close();e!=nil{return out,e}
  if out.Current!=nil{
   c:=out.Current
-  if age:=now.Unix()-c.LastSeen;age>=bootGapThresholdSeconds{out.UnconfirmedSince=c.LastSeen;out.UnconfirmedSeconds=age}
+  out.ThresholdSeconds=bootThreshold(c.ReportIntervalSeconds)
+  if age:=now.Unix()-c.LastSeen;age>=out.ThresholdSeconds{out.UnconfirmedSince=c.LastSeen;out.UnconfirmedSeconds=age}
   rows,e=tx.QueryContext(ctx,"SELECT start,end,end-start,cause FROM boot_gaps WHERE name=? AND cycle_id=? ORDER BY start DESC LIMIT ?",name,c.ID,bootGapDetailLimit);if e!=nil{return out,e}
   for rows.Next(){var g PersistentBootGap;if e=rows.Scan(&g.Start,&g.End,&g.Seconds,&g.Cause);e!=nil{rows.Close();return out,e};out.RecentGaps=append(out.RecentGaps,g)}
   if e=rows.Err();e!=nil{rows.Close();return out,e};if e=rows.Close();e!=nil{return out,e}

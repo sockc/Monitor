@@ -651,7 +651,7 @@ function renderPersistentStability(data){
   const countText=v=>hasCoverage&&v!==null?String(v)+' 次':'—';
   $('boot-stability-current').innerHTML=stabilityText('开机时间（估算）：'+stabilityTime(c.boot_estimate)+' · '+(c.boot_id?'系统 boot ID 已识别':'uptime 连续性估算')+'；统计从 '+stabilityTime(c.first_seen)+' 到 '+stabilityTime(c.last_seen)+'，不是完整开机历史。')+
    stabilityGrid([['最后上报时系统已运行',stabilityDuration(c.last_uptime)],['已恢复上报中断',countText(count)],['累计上报间隔',hasCoverage?stabilityDuration(c.gap_seconds):'—'],['最长上报间隔',hasCoverage?stabilityDuration(c.longest_gap_seconds):'—'],['Server 时段重叠次数',countText(overlap)],['重叠时长',hasCoverage?stabilityDuration(c.server_overlap_seconds):'—']])+
-   stabilityText('统计相邻成功上报间隔 ≥ '+(stabilityNumber(data.threshold_seconds)??60)+' 秒；Server 运行观测起点：'+stabilityTime(data.server_observed_since))+
+   stabilityText('当前中断判定阈值 '+(stabilityNumber(data.threshold_seconds)??60)+' 秒（最低60秒，慢速上报自动提高；历史事件按当时阈值统计）；Server 运行观测起点：'+stabilityTime(data.server_observed_since))+
    (Number(data.unconfirmed_seconds)>0?stabilityText('尚未确认恢复：自 '+stabilityTime(data.unconfirmed_since)+' 起 '+stabilityDuration(data.unconfirmed_seconds)+'；不计入已恢复累计。'):'');
  }
  const gaps=Array.isArray(data?.recent_gaps)?data.recent_gaps:[];
