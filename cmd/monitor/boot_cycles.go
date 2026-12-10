@@ -152,3 +152,20 @@ func registerBootCycles(mux *http.ServeMux,s *Store,authorized func(http.Respons
   w.Header().Set("Content-Type","application/json");json.NewEncoder(w).Encode(result)
  })
 }
+
+
+// One bounded indexed roster query for the homepage; no per-card history scans.
+// A nil summary represents an unobserved cycle, not zero interruptions.
+type BootCardSummary struct{
+ FirstSeen int64 `json:"first_seen"`
+ LastSeen int64 `json:"last_seen"`
+ GapCount int64 `json:"gap_count"`
+ ServerOverlapCount int64 `json:"server_overlap_count"`
+}
+func readBootCardSummaries(ctx context.Context,db *sql.DB)(map[string]*BootCardSummary,error){
+ rows,e:=db.QueryContext(ctx,"SELECT name,first_seen,last_seen,gap_count,server_overlap_count FROM boot_cycles WHERE close_reason='' AND last_seen>first_seen AND NOT EXISTS(SELECT 1 FROM agent_tokens WHERE agent_tokens.name=boot_cycles.name AND hash='REVOKED')")
+ if e!=nil{return nil,e};defer rows.Close()
+ out:=map[string]*BootCardSummary{}
+ for rows.Next(){var name string;var v BootCardSummary;if e=rows.Scan(&name,&v.FirstSeen,&v.LastSeen,&v.GapCount,&v.ServerOverlapCount);e!=nil{return nil,e};out[name]=&v}
+ return out,rows.Err()
+}

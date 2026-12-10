@@ -358,9 +358,9 @@ function nodeHasAlert(n){
 function filteredNodes(nodes){const q=homeSearchOpen?$('node-search').value.trim().toLowerCase():'';return nodes.filter(n=>(!q||[n.name,n.display_name,n.location,n.os,n.notes,n.hostname].some(x=>String(x||'').toLowerCase().includes(q)))&&(nodeFilter!=='favorite'||n.favorite)&&(nodeFilter!=='alert'||nodeHasAlert(n))&&(nodeFilter!=='online'||n.online)&&(nodeFilter!=='offline'||(!n.online&&n.last_seen&&Date.parse(n.last_seen)>0))).sort(nodeOrder)}
 $('node-search').addEventListener('input',()=>{saveOverviewFilters();renderOverviewNodes()});
 let currentLayout='compact';let trafficPeriods={};let nodeLimitsCache={};
-const cardFieldLabels={cpu:'CPU 使用率',memory:'内存使用率',disk:'磁盘使用率',speed:'实时上传／下载',traffic:'套餐周期流量',price:'套餐与到期',cumulative:'累计网卡流量',tags:'IPv4／IPv6 与带宽',boot:'开机时间',trend:'实时微趋势（浏览器内存）'};
+const cardFieldLabels={cpu:'CPU 使用率',memory:'内存使用率',disk:'磁盘使用率',speed:'实时上传／下载',traffic:'套餐周期流量',price:'套餐与到期',cumulative:'累计网卡流量',tags:'IPv4／IPv6 与带宽',boot:'开机时间',stability:'本次开机上报中断次数',trend:'实时微趋势（浏览器内存）'};
 const cardFieldDefaults={cards:['cpu','memory','disk','speed','traffic','price','cumulative','tags','boot','trend'],compact:['cpu','memory','disk','speed','traffic'],list:['cpu','memory','disk']};
-const cardFieldAllowed={cards:Object.keys(cardFieldLabels),compact:['cpu','memory','disk','speed','traffic','price','boot','trend'],list:['cpu','memory','disk','speed','traffic']};
+const cardFieldAllowed={cards:Object.keys(cardFieldLabels),compact:['cpu','memory','disk','speed','traffic','price','boot','trend','stability'],list:['cpu','memory','disk','speed','traffic','stability']};
 let cardFieldPreferences={};
 try{const saved=JSON.parse(localStorage.getItem('monitor-card-fields')||'{}');for(const mode of Object.keys(cardFieldDefaults)){if(Array.isArray(saved[mode]))cardFieldPreferences[mode]=saved[mode].filter(x=>cardFieldAllowed[mode].includes(x))}}catch(e){}
 function cardFieldOn(mode,key){return (cardFieldPreferences[mode]||cardFieldDefaults[mode]).includes(key)}
@@ -577,6 +577,7 @@ function renderNode(n){
  const flag=countryFlag(code);
  const boot=nodeBootDate(n.boot_time);
  const bootLine=boot?'<div class="node-boot-line"><span>开机 <time datetime="'+esc(n.boot_time)+'">'+esc(boot)+'</time></span>'+(nodeUptime(n.uptime)?'<span>'+esc(nodeUptime(n.uptime))+'</span>':'')+'</div>':'';
+ const stabilityLine=cardFieldOn(currentLayout,'stability')?renderBootCard(n):'';
  const infoButton='<button type="button" class="node-info-trigger" data-info-node="'+id+'" aria-label="查看 '+name+' 的机器基本信息" aria-controls="node-quick-info" aria-expanded="false" title="机器基本信息">!</button>';
  const favButton='<button type="button" class="node-favorite-trigger '+(n.favorite?'is-favorite':'')+'" data-fav-node="'+id+'" aria-label="'+(n.favorite?'取消收藏 ':'收藏 ')+name+'" title="'+(n.favorite?'取消收藏':'收藏服务器')+'" aria-pressed="'+Boolean(n.favorite)+'">'+(n.favorite?'★':'☆')+'</button>';
  const header='<div class="card-identity"><div class="card-identity-main"><span class="status-dot '+(online?'on':'off')+'"></span>'+(flag?'<span class="country-flag" title="'+esc(code)+'">'+flag+'</span>':'')+'<div class="identity-text"><strong title="'+name+'">'+name+'</strong>'+(context?'<small title="'+context+'">'+context+'</small>':'')+'</div></div><div class="card-identity-actions"><span class="state-text">'+(online?(warnings.length?'异常':'在线'):(neverSeen?'待接入':'离线'))+'</span>'+favButton+infoButton+'</div></div>';
@@ -584,15 +585,15 @@ function renderNode(n){
  if(currentLayout==='list'){
   const parts=[cardFieldOn('list','cpu')?'CPU '+Math.round(Number(n.cpu)||0)+'%':'',cardFieldOn('list','memory')?'内存 '+Math.round(Number(n.memory)||0)+'%':'',cardFieldOn('list','disk')?'存储 '+Math.round(Number(n.disk)||0)+'%':'',cardFieldOn('list','speed')?'↓ '+compactSpeed(n.rx_speed)+' ↑ '+compactSpeed(n.tx_speed):''].filter(Boolean);
   const listStat=online?parts.join(' · '):'';
-  return cardStart+header+(listStat?'<div class="node-list-summary">'+listStat+'</div>':'')+(cardFieldOn('list','traffic')&&has?'<div class="compact-month">'+billing.label+' '+planAmountGB(used/1000000000)+'</div>':'')+alert+'</article>';
+  return cardStart+header+(listStat?'<div class="node-list-summary">'+listStat+'</div>':'')+(cardFieldOn('list','traffic')&&has?'<div class="compact-month">'+billing.label+' '+planAmountGB(used/1000000000)+'</div>':'')+stabilityLine+alert+'</article>';
  }
  if(currentLayout==='compact'){
   const compactMonthly=quota>0&&has?
    '<div class="compact-month"><span>'+billing.label+' <b>'+planAmountGB(used/1000000000)+'</b> / '+planAmountGB(period.quota_gb)+'</span><span>'+percentLabel(ratio)+'</span></div><div class="compact-quota"><i class="'+(ratio>=100?'danger':ratio>=80?'warn':'')+'" style="width:'+clamp.toFixed(1)+'%"></i></div>':
    has?'<div class="compact-month"><span>'+billing.label+'流量</span><b>'+planAmountGB(used/1000000000)+'</b></div>':'';
-  return cardStart+header+(chosen.length?metrics:'')+speedBlock+(cardFieldOn('compact','price')?priceRow:'')+(cardFieldOn('compact','traffic')?compactMonthly:'')+(cardFieldOn('compact','boot')?bootLine:'')+routerInfo+alert+'</article>';
+  return cardStart+header+(chosen.length?metrics:'')+speedBlock+(cardFieldOn('compact','price')?priceRow:'')+(cardFieldOn('compact','traffic')?compactMonthly:'')+(cardFieldOn('compact','boot')?bootLine:'')+stabilityLine+routerInfo+alert+'</article>';
  }
- return cardStart+header+(chosen.length?metrics:'')+speedBlock+(cardFieldOn('cards','cumulative')?cumulative:'')+(cardFieldOn('cards','tags')?labels:'')+(cardFieldOn('cards','traffic')?(quotaBar||(has?'<div class="compact-month"><span>'+billing.label+'流量</span><b>'+planAmountGB(used/1000000000)+'</b></div>':'')):'')+(cardFieldOn('cards','price')?priceRow:'')+(cardFieldOn('cards','boot')?bootLine:'')+routerInfo+alert+'</article>';
+ return cardStart+header+(chosen.length?metrics:'')+speedBlock+(cardFieldOn('cards','cumulative')?cumulative:'')+(cardFieldOn('cards','tags')?labels:'')+(cardFieldOn('cards','traffic')?(quotaBar||(has?'<div class="compact-month"><span>'+billing.label+'流量</span><b>'+planAmountGB(used/1000000000)+'</b></div>':'')):'')+(cardFieldOn('cards','price')?priceRow:'')+(cardFieldOn('cards','boot')?bootLine:'')+stabilityLine+routerInfo+alert+'</article>';
 }
 async function alertsLoad(){try{const r=await fetch('/api/v1/alerts');if(!r.ok)return;const d=await r.json(),a=d.settings;$('a-offline').value=a.offline_seconds;$('a-cpu').value=a.cpu_threshold;$('a-memory').value=a.memory_threshold;$('a-disk').value=a.disk_threshold;$('a-duration').value=a.duration_seconds;$('a-webhook').value=a.webhook||'';renderAlerts(d.events)}catch(e){$('alerts-status').textContent=e.message}}
 function alertAge(start,end){const seconds=Math.max(0,Math.floor((end||Date.now()/1000)-start));return seconds<60?seconds+'秒':seconds<3600?Math.floor(seconds/60)+'分钟':seconds<86400?Math.floor(seconds/3600)+'小时':Math.floor(seconds/86400)+'天'}
@@ -626,7 +627,73 @@ function renderAlerts(items){
 
 $('alerts-form').addEventListener('submit',async e=>{e.preventDefault();const payload={offline_seconds:Number($('a-offline').value),cpu_threshold:Number($('a-cpu').value),memory_threshold:Number($('a-memory').value),disk_threshold:Number($('a-disk').value),duration_seconds:Number($('a-duration').value),webhook:$('a-webhook').value.trim()};try{const r=await fetch('/api/v1/alerts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!r.ok)throw Error(await r.text());$('alerts-status').textContent='已保存'}catch(err){$('alerts-status').textContent=err.message}});
 let selectedNode=null;
-let uptimeFetchTicket=0;
+let uptimeFetchTicket=0,bootStabilityTicket=0;
+function stabilityNumber(v){return typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:null}
+function stabilityTime(v){return typeof v==='number'&&v>0?nodeBootDate(v*1000,true)||'—':'—'}
+function stabilityDuration(v){if(!Number.isFinite(v)||v<0)return '—';let s=Math.floor(v);const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return (d?d+'天 ':'')+(h?h+'小时 ':'')+(m?m+'分 ':'')+(s%60||(!d&&!h&&!m)?s%60+'秒':'')}
+function renderBootCard(n){
+ const v=n.boot_stability,count=stabilityNumber(v?.gap_count),overlap=stabilityNumber(v?.server_overlap_count);
+ if(!v||count===null||overlap===null||overlap>count||!(v.last_seen>v.first_seen))return '<div class="boot-card-line"><span>开机观测中断</span><strong>暂无统计</strong></div>';
+ const hint='从 '+stabilityTime(v.first_seen)+' 开始记录；'+overlap+' 次与 Server 观测中断重叠；不等于实际断网';
+ return '<div class="boot-card-line" title="'+esc(hint)+'"><span>开机观测中断</span><strong>'+count+' 次'+(overlap?' · Server相关 '+overlap+' 次':'')+'</strong></div>';
+}
+const stabilityRootIDs=['boot-stability-current','boot-stability-events','boot-stability-cycles','boot-stability-history','boot-stability-agent'];
+function stabilityText(text){return '<p class="field-hint">'+esc(text)+'</p>'}
+function stabilityKPI(label,value){return '<div><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>'}
+function stabilityGrid(items){return '<div class="boot-stability-grid">'+items.map(x=>stabilityKPI(x[0],x[1])).join('')+'</div>'}
+function stabilityRow(label,sub,value){return '<div class="boot-stability-row"><div><strong>'+esc(label)+'</strong><small>'+esc(sub)+'</small></div><span>'+esc(value)+'</span></div>'}
+function renderPersistentStability(data){
+ const c=data?.current;
+ if(!c){
+  $('boot-stability-current').innerHTML=stabilityText('尚无有效开机观测周期；等待有效上报，不能判断为零次中断。');
+ }else{
+  const hasCoverage=Number(c.last_seen)>Number(c.first_seen),count=stabilityNumber(c.gap_count),overlap=stabilityNumber(c.server_overlap_count);
+  const countText=v=>hasCoverage&&v!==null?String(v)+' 次':'—';
+  $('boot-stability-current').innerHTML=stabilityText('开机时间（估算）：'+stabilityTime(c.boot_estimate)+' · '+(c.boot_id?'系统 boot ID 已识别':'uptime 连续性估算')+'；统计从 '+stabilityTime(c.first_seen)+' 到 '+stabilityTime(c.last_seen)+'，不是完整开机历史。')+
+   stabilityGrid([['最后上报时系统已运行',stabilityDuration(c.last_uptime)],['已恢复上报中断',countText(count)],['累计上报间隔',hasCoverage?stabilityDuration(c.gap_seconds):'—'],['最长上报间隔',hasCoverage?stabilityDuration(c.longest_gap_seconds):'—'],['Server 时段重叠次数',countText(overlap)],['重叠时长',hasCoverage?stabilityDuration(c.server_overlap_seconds):'—']])+
+   stabilityText('统计相邻成功上报间隔 ≥ '+(stabilityNumber(data.threshold_seconds)??60)+' 秒；Server 运行观测起点：'+stabilityTime(data.server_observed_since))+
+   (Number(data.unconfirmed_seconds)>0?stabilityText('尚未确认恢复：自 '+stabilityTime(data.unconfirmed_since)+' 起 '+stabilityDuration(data.unconfirmed_seconds)+'；不计入已恢复累计。'):'');
+ }
+ const gaps=Array.isArray(data?.recent_gaps)?data.recent_gaps:[];
+ $('boot-stability-events').innerHTML='<h4>最近已恢复中断（最多20次）</h4>'+(gaps.length?gaps.map(g=>stabilityRow(g.cause==='server_overlap'?'与 Server 观测时段重叠':'原因未知',stabilityTime(g.start)+' → '+stabilityTime(g.end),stabilityDuration(g.seconds))).join(''):stabilityText('暂无已保存中断明细'));
+ const previous=Array.isArray(data?.previous)?data.previous:[];
+ const reasons={uptime_reset:'uptime 重置',boot_id_changed:'系统 boot ID 变化',continuity_uncertain:'连续性不确定',uptime_unavailable:'uptime 缺失',credential_rebound:'节点重新绑定',identity_revoked:'节点撤销',identity_renamed:'节点身份变更'};
+ $('boot-stability-cycles').innerHTML='<h4>此前观测周期（最多15个）</h4>'+(previous.length?previous.map(x=>stabilityRow(reasons[x.close_reason]||'周期结束',stabilityTime(x.first_seen)+' → '+stabilityTime(x.last_seen),(x.last_seen>x.first_seen?String(stabilityNumber(x.gap_count)??'—')+' 次 · '+stabilityDuration(x.gap_seconds):'观测不足'))).join(''):stabilityText('暂无此前周期'));
+}
+function renderRetainedStability(data){
+ if(!data?.available){$('boot-stability-history').innerHTML=stabilityText('暂无足够的历史心跳数据，不能判断为零次中断。');return}
+ const percent=typeof data.heartbeat_percent==='number'?data.heartbeat_percent.toFixed(2)+'%':'样本不足';
+ const network=stabilityNumber(data.recorded_network_alerts);
+ $('boot-stability-history').innerHTML=stabilityText('覆盖 '+stabilityTime(data.coverage_start)+' 至 '+stabilityTime(data.coverage_end)+(data.history_limited||data.leading_unknown?'；此前历史不完整':'')+'。分钟级缺失不代表精确断网时长。')+
+  stabilityGrid([['心跳分钟覆盖率',percent],['缺失区间',String(stabilityNumber(data.gap_count)??'—')+' 次'],['累计缺失分钟',String(stabilityNumber(data.missing_minutes)??'—')+' 分钟'],['最长缺失区间',String(stabilityNumber(data.longest_gap_minutes)??'—')+' 分钟'],['已记录网络告警',network===null?'未统计':network+' 次']])+
+  stabilityText('网络告警受旧版探测、告警阈值及维护策略限制；零条告警并非零次断网。历史统计与新版累计有重叠，不相加。')+
+  (Array.isArray(data.recent_gaps)?data.recent_gaps.map(g=>stabilityRow('历史心跳缺失（估算）',stabilityTime(g.start)+' → '+stabilityTime(g.end),String(stabilityNumber(g.missing_minutes)??'—')+' 分钟')).join(''):'');
+}
+function renderAgentStability(events,current){
+ const root=$('boot-stability-agent'),all=Array.isArray(events)?events:[];
+ if(!all.length){root.innerHTML=stabilityText('暂无已补传证据。旧 Agent、记录缺失或未恢复均可能导致无记录，不能判断为零次断网。');return}
+ const labels={transport:'传输失败',http:'HTTP 异常',mixed:'混合故障'};
+ const matched=e=>Boolean(current?.boot_id&&e.boot_id===current.boot_id&&Number(e.start_uptime)>=Number(current.first_seen)-Number(current.boot_estimate)&&Number(e.end_uptime)<=Number(current.last_uptime)+15);
+ const confirmed=all.filter(matched);
+ const summary=current?.boot_id?stabilityText('本观测周期内可匹配的保留证据：'+confirmed.length+' 条（传输 '+confirmed.filter(e=>e.kind==='transport').length+' · HTTP '+confirmed.filter(e=>e.kind==='http').length+' · 混合 '+confirmed.filter(e=>e.kind==='mixed').length+'）。这不是完整累计次数。'):stabilityText('缺少稳定 boot ID，无法可靠地把本地证据归入本次开机周期。');
+ root.innerHTML=summary+stabilityText('以下展示最近 '+Math.min(20,all.length)+' / '+all.length+' 条保留证据；时间来自 Agent，可能有时钟偏差。')+all.slice(0,20).map(e=>stabilityRow((labels[e.kind]||'未知故障')+(matched(e)?' · 本观测周期':' · 周期未匹配')+(e.interrupted?' · 连续性不确定':''),stabilityTime(e.start)+' → '+stabilityTime(e.end),stabilityDuration(Number(e.end)-Number(e.start)))).join('');
+}
+async function loadBootStability(name){
+ const ticket=++bootStabilityTicket;
+ const active=()=>ticket===bootStabilityTicket&&selectedNode===name&&!$('view-detail').hidden&&!$('detail-network').hidden;
+ const status=$('boot-stability-status'),button=$('boot-stability-refresh');
+ stabilityRootIDs.forEach(id=>$(id).replaceChildren());status.textContent='正在读取稳定性统计…';button.disabled=true;
+ const get=async path=>{const r=await fetch('/api/v1/'+path+'?name='+encodeURIComponent(name),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json()};
+ const [cycles,history,agent]=await Promise.allSettled([get('boot-cycles'),get('boot-stability'),get('agent-stability')]);
+ if(!active())return;
+ const failures=[];
+ if(cycles.status==='fulfilled')renderPersistentStability(cycles.value);else{$('boot-stability-current').innerHTML=stabilityText('开机周期统计暂不可用');failures.push('开机周期')}
+ if(history.status==='fulfilled')renderRetainedStability(history.value);else{$('boot-stability-history').innerHTML=stabilityText('历史心跳统计暂不可用');failures.push('历史心跳')}
+ if(agent.status==='fulfilled')renderAgentStability(agent.value,cycles.status==='fulfilled'?cycles.value.current:null);else{$('boot-stability-agent').innerHTML=stabilityText('Agent 证据暂不可用');failures.push('Agent 证据')}
+ status.textContent=failures.length?'部分数据不可用：'+failures.join('、'):'已更新 · '+new Date().toLocaleTimeString();button.disabled=false;
+}
+$('boot-stability-refresh').addEventListener('click',()=>{if(selectedNode)loadBootStability(selectedNode)});
+
 async function loadUptime(name){
  const ticket=++uptimeFetchTicket,root=$('uptime-windows');
  root.textContent='正在计算心跳覆盖率…';
@@ -699,8 +766,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&quickInfoNode)hideN
 window.addEventListener('scroll',()=>{if(quickInfoNode)positionNodeInfo()},{passive:true,capture:true});
 window.addEventListener('resize',()=>{if(quickInfoNode)positionNodeInfo()});
 
-function switchDetailTab(tab){document.querySelectorAll('.detail-tab').forEach(b=>{const on=b.dataset.detailTab===tab;b.classList.toggle('selected',on);b.setAttribute('aria-selected',String(on));b.tabIndex=0});document.querySelectorAll('.detail-pane').forEach(p=>p.hidden=p.id!=='detail-'+tab)}
-document.querySelectorAll('.detail-tab').forEach(b=>b.addEventListener('click',()=>{switchDetailTab(b.dataset.detailTab);if(b.dataset.detailTab==='network'&&selectedNode)loadUptime(selectedNode);if(b.dataset.detailTab==='performance')updateDetailHistory()}));
+function switchDetailTab(tab){if(tab!=='network'){bootStabilityTicket++;$('boot-stability-refresh').disabled=false}document.querySelectorAll('.detail-tab').forEach(b=>{const on=b.dataset.detailTab===tab;b.classList.toggle('selected',on);b.setAttribute('aria-selected',String(on));b.tabIndex=0});document.querySelectorAll('.detail-pane').forEach(p=>p.hidden=p.id!=='detail-'+tab)}
+document.querySelectorAll('.detail-tab').forEach(b=>b.addEventListener('click',()=>{switchDetailTab(b.dataset.detailTab);if(b.dataset.detailTab==='network'&&selectedNode){loadUptime(selectedNode);loadBootStability(selectedNode)}if(b.dataset.detailTab==='performance')updateDetailHistory()}));
 switchDetailTab('performance');
 $('refresh-alerts').addEventListener('click',refreshAlertEvents);
 $('detail-back').addEventListener('click',()=>switchView('overview'));
@@ -712,7 +779,7 @@ $('node-limits-form').addEventListener('submit',async e=>{e.preventDefault();con
 function confirmPendingEdits(){const rows=$('node-editor-list');if(rows.dataset.dirty==='true'){if(!confirm('节点资料尚未保存，确定放弃修改吗？'))return false;rows.dataset.dirty='false'}return true}
 window.addEventListener('beforeunload',e=>{if($('node-editor-list').dataset.dirty==='true'){e.preventDefault();e.returnValue=''}});
 let currentView='overview',overviewScrollY=0;
-function switchView(view){if(view!=='settings'&&!$('view-settings').hidden&&!confirmPendingEdits())return;if(currentView==='overview'&&view!=='overview')overviewScrollY=window.scrollY;if(view!=='overview'){closeNodeSearch();if(quickInfoNode)hideNodeInfo();}for(const el of document.querySelectorAll('.view'))el.hidden=el.id!=='view-'+view;for(const b of document.querySelectorAll('.nav-btn')){const active=b.dataset.view===view;b.classList.toggle('selected',active);b.setAttribute('aria-current',active?'page':'false')}if(view!=='statistics')historyFetchSequence++;if(view!=='detail')detailHistorySequence++;if(view==='statistics')drawHistory();if(view==='alerts')refreshAlertEvents();if(view==='detail')updateDetailHistory();if(view==='overview'&&currentView!=='overview')requestAnimationFrame(()=>window.scrollTo({top:overviewScrollY,behavior:'instant'}));currentView=view}
+function switchView(view){if(view!=='settings'&&!$('view-settings').hidden&&!confirmPendingEdits())return;if(currentView==='overview'&&view!=='overview')overviewScrollY=window.scrollY;if(view!=='overview'){closeNodeSearch();if(quickInfoNode)hideNodeInfo();}for(const el of document.querySelectorAll('.view'))el.hidden=el.id!=='view-'+view;for(const b of document.querySelectorAll('.nav-btn')){const active=b.dataset.view===view;b.classList.toggle('selected',active);b.setAttribute('aria-current',active?'page':'false')}if(view!=='statistics')historyFetchSequence++;if(view!=='detail'){detailHistorySequence++;bootStabilityTicket++;$('boot-stability-refresh').disabled=false}if(view==='statistics')drawHistory();if(view==='alerts')refreshAlertEvents();if(view==='detail')updateDetailHistory();if(view==='overview'&&currentView!=='overview')requestAnimationFrame(()=>window.scrollTo({top:overviewScrollY,behavior:'instant'}));currentView=view}
 document.querySelectorAll('.nav-btn').forEach(b=>b.addEventListener('click',()=>switchView(b.dataset.view)));
 async function refreshAlertEvents(){const ticket=++alertFetchSequence;try{const r=await fetch('/api/v1/alerts');if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(ticket!==alertFetchSequence)return;renderAlerts(data.events)}catch(e){if(ticket===alertFetchSequence&&!$('view-alerts').hidden)$('alert-summary').textContent='刷新失败 · 请稍后重试'}}
 switchView('overview');async function refreshPeriods(){if(trafficFetchBusy)return;trafficFetchBusy=true;const ticket=++trafficFetchSequence;try{const r=await fetch('/api/v1/traffic-summary',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(ticket!==trafficFetchSequence)return;trafficPeriods=data;renderOverviewNodes();if(selectedNode)updateDetail()}catch(e){if(ticket===trafficFetchSequence&&$('updated').textContent.includes('加载中'))$('updated').textContent='流量数据暂不可用'}finally{trafficFetchBusy=false}}

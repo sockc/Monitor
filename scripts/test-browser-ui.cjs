@@ -6,7 +6,7 @@ const fs=require('node:fs');const path=require('node:path');
 const [fixture,out]=process.argv.slice(2);fs.mkdirSync(out,{recursive:true});
 const now=Math.floor(Date.now()/1000),seen=new Date().toISOString();
 const base={country_code:'DE',hostname:'test-host',os:'Linux',arch:'amd64',agent_version:'v0.9.19.3',cpu:23.2,memory:52.1,disk:38.2,rx_speed:420000,tx_speed:120000,rx_bytes:120000000,tx_bytes:30000000,cpu_cores:4,memory_used:2147483648,memory_total:4294967296,disk_used:15000000000,disk_total:50000000000,uptime:123456,online:true,last_seen:seen,group:'云服务器',location:'新加坡',profile:{price_value:20,price_currency:'USD',billing_cycle:'year',port_mbps:1000,has_ipv4:1,has_ipv6:0}};
-const nodes=[{...base,name:'n-online',display_name:'在线测试节点',favorite:true,sort_order:1},{...base,name:'n-offline',display_name:'离线测试节点',country_code:'US',online:false,last_seen:new Date(Date.now()-600000).toISOString(),sort_order:2},{...base,name:'n-pending',display_name:'等待接入',online:false,last_seen:'0001-01-01T00:00:00Z',sort_order:3},{...base,name:'n-router',display_name:'OpenWrt 路由器 · 很长的服务器名称测试',os:'OpenWrt',group:'路由器',temperature_c:49.3,wan_interface:'eth0',sort_order:2.5}];
+const nodes=[{...base,name:'n-online',display_name:'在线测试节点',favorite:true,sort_order:1,boot_stability:{first_seen:now-86400,last_seen:now,gap_count:3,server_overlap_count:1}},{...base,name:'n-offline',display_name:'离线测试节点',country_code:'US',online:false,last_seen:new Date(Date.now()-600000).toISOString(),sort_order:2},{...base,name:'n-pending',display_name:'等待接入',online:false,last_seen:'0001-01-01T00:00:00Z',sort_order:3},{...base,name:'n-router',display_name:'OpenWrt 路由器 · 很长的服务器名称测试',boot_stability:{first_seen:now-86400,last_seen:now,gap_count:0,server_overlap_count:0},os:'OpenWrt',group:'路由器',temperature_c:49.3,wan_interface:'eth0',sort_order:2.5}];
 const periods=Object.fromEntries(nodes.map(n=>[n.name,{timezone:'UTC',quota_gb:1000,today_rx:2000,today_tx:3000,month_rx:24000000000,month_tx:12000000000,has_samples:true,expires_on:''}]));
 const settings={offline_seconds:60,cpu_threshold:90,memory_threshold:90,disk_threshold:90,duration_seconds:60,webhook:''};
 const points=Array.from({length:12},(_,i)=>({time:now-(12-i)*1800,cpu:20+i*3,memory:50+i,disk:33,cpu_min:10,cpu_max:85,memory_min:30,memory_max:80,disk_min:30,disk_max:35,count:12}));
@@ -19,7 +19,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
  try{
  for(const [label,width,height] of [['desktop',1440,900],['tablet',540,900],['mobile',390,844],['narrow',320,700]]){
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:label==='desktop'?1:2,isMobile:label!=='desktop',hasTouch:label!=='desktop'});
-  const errors=[];const requests=[];let policy={global:{...policyDefault},nodes:{}};let management={global:{...settings},policies:{},audit:[]};let limits={};let webBackups=[];const cyclePeriods=JSON.parse(JSON.stringify(periods));page.on('pageerror',e=>errors.push(String(e)));
+  const errors=[];const requests=[];let policy={global:{...policyDefault},nodes:{}};let management={global:{...settings},policies:{},audit:[]};let limits={};let webBackups=[];let failBootHistory=false;const cyclePeriods=JSON.parse(JSON.stringify(periods));page.on('pageerror',e=>errors.push(String(e)));
   await page.route('http://monitor.test/**',async route=>{
    const url=new URL(route.request().url()),p=url.pathname;
    if(p.startsWith('/api/v1/')){
@@ -35,6 +35,9 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
     else if(p.endsWith('/alerts'))data={settings,events:[{node:'n-offline',kind:'offline',start:now-600,end:0},{node:'n-online',kind:'offline',start:now-60,end:0},{node:'n-offline',kind:'cpu',start:now-620,end:0}]};
     else if(p.endsWith('/history'))data=points;
     else if(p.endsWith('/traffic'))data=traffic;
+    else if(p.endsWith('/boot-cycles')){const name=url.searchParams.get('name');data={scope:'observed_boot_cycles',threshold_seconds:60,server_observed_since:now-90000,current:name==='n-online'?{id:now-86400,boot_id:'11111111-1111-1111-1111-111111111111',boot_estimate:now-100000,first_seen:now-86400,last_seen:now,last_uptime:100000,gap_count:3,gap_seconds:360,longest_gap_seconds:180,server_overlap_count:1,server_overlap_seconds:60}:null,previous:name==='n-online'?[{first_seen:now-200000,last_seen:now-100010,close_reason:'boot_id_changed',gap_count:2,gap_seconds:180}]:[],recent_gaps:name==='n-online'?[{start:now-360,end:now-180,seconds:180,cause:'server_overlap'},{start:now-800,end:now-710,seconds:90,cause:'unknown'}]:[]}}
+    else if(p.endsWith('/boot-stability')){if(failBootHistory)return route.fulfill({status:503});data=url.searchParams.get('name')==='n-online'?{available:true,coverage_start:now-86400,coverage_end:now-60,history_limited:true,leading_unknown:true,heartbeat_percent:99.5,gap_count:5,missing_minutes:7,longest_gap_minutes:3,recorded_network_alerts:0,recent_gaps:[]}:{available:false}}
+    else if(p.endsWith('/agent-stability'))data=url.searchParams.get('name')==='n-online'?[{id:'a'.repeat(32),boot_id:'11111111-1111-1111-1111-111111111111',start:now-200,end:now-190,start_uptime:99800,end_uptime:99810,kind:'http',interrupted:false},{id:'b'.repeat(32),boot_id:'22222222-2222-2222-2222-222222222222',start:now-500,end:now-400,start_uptime:100,end_uptime:200,kind:'transport',interrupted:true}]:[];
     else if(p.endsWith('/uptime'))data=[{hours:24,percent:100,observed_minutes:1440,expected_minutes:1440}];
     else if(p.endsWith('/storage-policy'))data=policy;
     else if(p.endsWith('/web-backups'))data={enabled:true,entries:webBackups,used_bytes:webBackups.reduce((n,x)=>n+x.bytes,0),limit_bytes:268435456,limit_count:3};
@@ -92,6 +95,23 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
    await page.waitForFunction(l=>document.getElementById('nodes').dataset.layout===l,layout);
    for(const theme of ['glass','dark','light']){await page.locator('#theme-select').selectOption(theme);await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);await checkOverflow('layout '+layout+' '+theme);await assertFlat();await assertCardHeader();await page.screenshot({path:path.join(out,label+'-header-'+layout+'-'+theme+'.png'),fullPage:true})}
   }
+  // The optional field is off by default. Use the real appearance editor.
+  assert.equal(await page.locator('#nodes .boot-card-line').count(),0);
+  await click('[data-view="settings"]');await click('[data-settings-tab="appearance"]');
+  for(const mode of ['cards','compact','list']){
+   await page.locator('#card-fields-layout').selectOption(mode);
+   await page.locator('#card-fields-options input[value="stability"]').check();
+  }
+  await click('[data-view="overview"]');
+  for(const layout of ['cards','compact','list']){
+   if(label==='desktop')await click('[data-layout="'+layout+'"].layout-button');else await page.locator('#mobile-layout-select').selectOption(layout);
+   await page.waitForFunction(l=>document.getElementById('nodes').dataset.layout===l,layout);
+   assert.match(await page.locator('#nodes [data-node="n-online"] .boot-card-line').innerText(),/3 次.*Server相关 1 次/);
+   assert.match(await page.locator('#nodes [data-node="n-pending"] .boot-card-line').innerText(),/暂无统计/);
+   assert.match(await page.locator('#nodes [data-node="n-router"] .boot-card-line').innerText(),/0 次/);
+   await checkOverflow('boot field '+layout);await assertCardHeader();
+  }
+  assert.equal(requests.filter(r=>r.includes('/api/v1/boot-cycles')||r.includes('/api/v1/boot-stability')||r.includes('/api/v1/agent-stability')).length,0,'homepage must not fan out boot requests');
   const star=page.locator('#nodes [data-node="n-online"] .node-favorite-trigger');const initial=await star.getAttribute('aria-pressed');await star.click();await page.waitForFunction(initial=>document.querySelector('#nodes [data-node="n-online"] .node-favorite-trigger').getAttribute('aria-pressed')!==initial,initial);assert.equal(await page.locator('#view-overview').isVisible(),true);await star.click();await page.waitForFunction(initial=>document.querySelector('#nodes [data-node="n-online"] .node-favorite-trigger').getAttribute('aria-pressed')===initial,initial);
   const info=page.locator('#nodes [data-node="n-online"] .node-info-trigger');
   await info.hover();
@@ -120,6 +140,26 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await page.locator('#detail-chart').focus();await page.keyboard.press('End');
   assert.match(await page.locator('#detail-point').innerText(),/最高/);
   await checkOverflow('detail');await page.screenshot({path:path.join(out,label+'-detail.png'),fullPage:true});
+  await click('[data-detail-tab="network"]');
+  await page.waitForFunction(()=>document.getElementById('boot-stability-status').textContent.startsWith('已更新'));
+  const current=await page.locator('#boot-stability-current').innerText();
+  assert.match(current,/已恢复上报中断\s*3 次/);assert.match(current,/Server 时段重叠次数\s*1 次/);assert.match(current,/不是完整开机历史/);
+  for(const summary of await page.locator('.boot-stability-disclosure summary').all())await summary.click();
+  assert.match(await page.locator('#boot-stability-events').innerText(),/与 Server 观测时段重叠/);
+  assert.match(await page.locator('#boot-stability-cycles').innerText(),/系统 boot ID 变化/);
+  assert.match(await page.locator('#boot-stability-history').innerText(),/99.50%/);
+  assert.match(await page.locator('#boot-stability-agent').innerText(),/HTTP 异常 · 本观测周期/);
+  assert.match(await page.locator('#boot-stability-agent').innerText(),/周期未匹配/);
+  await checkOverflow('boot details');await page.screenshot({path:path.join(out,label+'-boot-stability.png'),fullPage:true});
+  failBootHistory=true;await click('#boot-stability-refresh');
+  await page.waitForFunction(()=>document.getElementById('boot-stability-status').textContent.includes('部分数据不可用'));
+  assert.match(await page.locator('#boot-stability-current').innerText(),/已恢复上报中断\s*3 次/);
+  assert.match(await page.locator('#boot-stability-history').innerText(),/暂不可用/);failBootHistory=false;
+  await click('#detail-back');await page.locator('#nodes [data-node="n-pending"] .identity-text').click();await click('[data-detail-tab="network"]');
+  await page.waitForFunction(()=>document.getElementById('boot-stability-status').textContent.startsWith('已更新'));
+  assert.match(await page.locator('#boot-stability-current').innerText(),/尚无有效开机观测周期/);
+  assert.doesNotMatch(await page.locator('#boot-stability-current').innerText(),/3 次/);
+  await checkOverflow('pending boot details');
   await click('[data-view="statistics"]');
   await page.locator('#history-hours').selectOption('8760');
   await page.waitForFunction(()=>document.getElementById('traffic-summary').textContent.includes('最近30天'));

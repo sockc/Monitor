@@ -45,6 +45,15 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
    <div class="network-quality-kpis" id="uptime-windows"><div>24 小时：—</div><div>7 天：—</div><div>30 天：—</div></div>
    <p class="field-hint">以 Monitor 收到心跳的分钟数计算；新节点从首次上报开始统计。不是独立 SLA 在线率。</p>
   </section>
+  <section class="history-panel ui-panel boot-stability-panel" aria-labelledby="boot-stability-title">
+   <div class="panel-title"><div><h3 id="boot-stability-title">本次开机稳定性</h3><p class="muted">上报中断、Server 相关时段及 Agent 本地证据</p></div><button type="button" id="boot-stability-refresh" class="subtle-btn">刷新</button></div>
+   <p id="boot-stability-status" class="field-hint" role="status">按需加载</p>
+   <div id="boot-stability-current" class="boot-stability-content"></div>
+   <p class="field-hint">上报间隔不等于实际断网；Server 时段重叠仅提示可能相关。三个来源独立统计，不相加。</p>
+   <details class="boot-stability-disclosure"><summary>最近中断及历次开机观测周期</summary><div id="boot-stability-events" class="boot-stability-content"></div><div id="boot-stability-cycles" class="boot-stability-content"></div></details>
+   <details class="boot-stability-disclosure"><summary>保留心跳历史（约31天，分钟级估算）</summary><div id="boot-stability-history" class="boot-stability-content"></div></details>
+   <details class="boot-stability-disclosure"><summary>Agent 本地故障证据（最近256条）</summary><div id="boot-stability-agent" class="boot-stability-content"></div></details>
+  </section>
   <section class="history-panel ui-panel"><div class="panel-title"><div><h3>网络概览</h3><p class="muted">实时速率、流量及统计口径</p></div></div><div id="detail-network-info" class="detail-data-grid"></div></section>
   <section class="history-panel ui-panel"><div class="panel-title"><h3>历史网络流量</h3></div><p id="detail-traffic" class="muted"></p><p class="field-hint">历史流量为采样估算，可能与服务商计费数据不同。</p></section>
  </div>
