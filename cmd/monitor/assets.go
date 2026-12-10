@@ -353,7 +353,7 @@ function nodeHasAlert(n){
   (n.online&&n.wan_interface==='unavailable')||(n.online&&n.network_checked_at&&Date.now()/1000-n.network_checked_at<180&&Number(n.network_failure_percent)>=66)||
   (quota>0&&c.has&&used>=quota*800000000)||
   (p.expires_on&&daysUntil(p.expires_on,p.timezone)<=7)||
-  lastAlertEvents.some(e=>!e.end&&e.node===n.name);
+  lastAlertEvents.some(e=>!e.end&&e.node===n.name&&e.kind!=='offline');
 }
 function filteredNodes(nodes){const q=homeSearchOpen?$('node-search').value.trim().toLowerCase():'';return nodes.filter(n=>(!q||[n.name,n.display_name,n.location,n.os,n.notes,n.hostname].some(x=>String(x||'').toLowerCase().includes(q)))&&(nodeFilter!=='favorite'||n.favorite)&&(nodeFilter!=='alert'||nodeHasAlert(n))&&(nodeFilter!=='online'||n.online)&&(nodeFilter!=='offline'||(!n.online&&n.last_seen&&Date.parse(n.last_seen)>0))).sort(nodeOrder)}
 $('node-search').addEventListener('input',()=>{saveOverviewFilters();renderOverviewNodes()});
@@ -551,8 +551,10 @@ function renderNode(n){
  const billing=cycleTraffic(period),used=billing.rx+billing.tx,quota=(Number(period.quota_gb)||0)*1000000000,has=billing.has,ratio=quota>0?used/quota*100:0,clamp=Math.min(100,Math.max(0,ratio));
  const quotaBar=quota>0&&has?'<div class="card-quota" title="'+esc(billing.label+'套餐流量')+'"><div class="quota-figures"><span>'+planAmountGB(used/1000000000)+' <em>/ '+planAmountGB(period.quota_gb)+'</em></span><b>'+percentLabel(ratio)+'</b></div><div class="quota-linear"><i class="'+(ratio>=100?'danger':ratio>=80?'warn':'')+'" style="width:'+clamp.toFixed(1)+'%"></i></div></div>':'';
  const days=daysUntil(period.expires_on,period.timezone),warnings=[];
-  const neverSeen=!n.last_seen||Date.parse(n.last_seen)<=0;
- if(!online)warnings.push(neverSeen?'等待首次上报':'节点离线 · 最后在线 '+new Date(n.last_seen).toLocaleString('zh-CN'));
+ const neverSeen=!(Date.parse(n.last_seen)>0);
+ // The header is the sole online/offline badge. Every layout uses the same
+ // last-seen text; offline alert history remains intact in the alerts view.
+ if(!online)warnings.push(neverSeen?'等待首次上报':'最后在线 '+new Date(n.last_seen).toLocaleString('zh-CN'));
  if(online&&n.wan_interface==='unavailable')warnings.push('出口网卡未识别');
  if(online&&n.network_checked_at&&Date.now()/1000-n.network_checked_at<180&&Number(n.network_failure_percent)>=66)warnings.push('网络连接异常');
  if(days!==null&&days<=7)warnings.push(days<0?'服务器已到期':'距离到期 '+days+' 天');
@@ -562,29 +564,32 @@ function renderNode(n){
  if(online){for(const [label,value] of [['CPU',n.cpu],['内存',n.memory],['存储',n.disk]]){if(Number.isFinite(Number(value))&&Number(value)>=90)warnings.push(label+' '+Math.round(Number(value))+'%')}}
  const existing=new Set(warnings);
  for(const event of lastAlertEvents.filter(e=>!e.end&&e.node===n.name)){
+  // A pending/resolved-but-not-yet-polled offline event cannot contradict the
+  // actual current status, and an offline node already has its status badge.
+  if(event.kind==='offline')continue;
   const reason=alertName(event.kind);
   if(reason&&!existing.has(reason)){warnings.push(reason);existing.add(reason)}
  }
  const alert=warnings.length?'<div class="card-alerts" aria-label="节点异常提醒">'+warnings.slice(0,4).map(w=>'<span title="'+esc(w)+'">'+esc(w)+'</span>').join('')+(warnings.length>4?'<span title="'+esc(warnings.slice(4).join('；'))+'">另有 '+(warnings.length-4)+' 项</span>':'')+'</div>':'';
  const flag=countryFlag(code);
- const header='<div class="card-identity"><span class="status-dot '+(online?'on':'off')+'"></span>'+(flag?'<span class="country-flag" title="'+esc(code)+'">'+flag+'</span>':'')+'<div class="identity-text"><strong>'+name+'</strong>'+(context?'<small>'+context+'</small>':'')+'</div><span class="state-text">'+(online?(warnings.length?'异常':'在线'):(neverSeen?'待接入':'离线'))+'</span></div>';
  const boot=nodeBootDate(n.boot_time);
  const bootLine=boot?'<div class="node-boot-line"><span>开机 <time datetime="'+esc(n.boot_time)+'">'+esc(boot)+'</time></span>'+(nodeUptime(n.uptime)?'<span>'+esc(nodeUptime(n.uptime))+'</span>':'')+'</div>':'';
  const infoButton='<button type="button" class="node-info-trigger" data-info-node="'+id+'" aria-label="查看 '+name+' 的机器基本信息" aria-controls="node-quick-info" aria-expanded="false" title="机器基本信息">!</button>';
  const favButton='<button type="button" class="node-favorite-trigger '+(n.favorite?'is-favorite':'')+'" data-fav-node="'+id+'" aria-label="'+(n.favorite?'取消收藏 ':'收藏 ')+name+'" title="'+(n.favorite?'取消收藏':'收藏服务器')+'" aria-pressed="'+Boolean(n.favorite)+'">'+(n.favorite?'★':'☆')+'</button>';
+ const header='<div class="card-identity"><div class="card-identity-main"><span class="status-dot '+(online?'on':'off')+'"></span>'+(flag?'<span class="country-flag" title="'+esc(code)+'">'+flag+'</span>':'')+'<div class="identity-text"><strong title="'+name+'">'+name+'</strong>'+(context?'<small title="'+context+'">'+context+'</small>':'')+'</div></div><div class="card-identity-actions"><span class="state-text">'+(online?(warnings.length?'异常':'在线'):(neverSeen?'待接入':'离线'))+'</span>'+favButton+infoButton+'</div></div>';
  const cardStart='<article role="button" tabindex="0" data-node="'+id+'" class="node dashboard-node glass-node '+(online?(warnings.length?'node-warning':''):(neverSeen?'node-pending':'node-offline'))+'" aria-label="查看 '+name+' 详情">';
  if(currentLayout==='list'){
   const parts=[cardFieldOn('list','cpu')?'CPU '+Math.round(Number(n.cpu)||0)+'%':'',cardFieldOn('list','memory')?'内存 '+Math.round(Number(n.memory)||0)+'%':'',cardFieldOn('list','disk')?'存储 '+Math.round(Number(n.disk)||0)+'%':'',cardFieldOn('list','speed')?'↓ '+compactSpeed(n.rx_speed)+' ↑ '+compactSpeed(n.tx_speed):''].filter(Boolean);
-  const listStat=online?parts.join(' · '):'上次在线：'+(n.last_seen?esc(new Date(n.last_seen).toLocaleString()):'未知');
-  return cardStart+favButton+infoButton+header+(listStat?'<div class="node-list-summary">'+listStat+'</div>':'')+(cardFieldOn('list','traffic')&&has?'<div class="compact-month">'+billing.label+' '+planAmountGB(used/1000000000)+'</div>':'')+alert+'</article>';
+  const listStat=online?parts.join(' · '):'';
+  return cardStart+header+(listStat?'<div class="node-list-summary">'+listStat+'</div>':'')+(cardFieldOn('list','traffic')&&has?'<div class="compact-month">'+billing.label+' '+planAmountGB(used/1000000000)+'</div>':'')+alert+'</article>';
  }
  if(currentLayout==='compact'){
   const compactMonthly=quota>0&&has?
    '<div class="compact-month"><span>'+billing.label+' <b>'+planAmountGB(used/1000000000)+'</b> / '+planAmountGB(period.quota_gb)+'</span><span>'+percentLabel(ratio)+'</span></div><div class="compact-quota"><i class="'+(ratio>=100?'danger':ratio>=80?'warn':'')+'" style="width:'+clamp.toFixed(1)+'%"></i></div>':
    has?'<div class="compact-month"><span>'+billing.label+'流量</span><b>'+planAmountGB(used/1000000000)+'</b></div>':'';
-  return cardStart+favButton+infoButton+header+(chosen.length?metrics:'')+speedBlock+(cardFieldOn('compact','price')?priceRow:'')+(cardFieldOn('compact','traffic')?compactMonthly:'')+(cardFieldOn('compact','boot')?bootLine:'')+routerInfo+alert+'</article>';
+  return cardStart+header+(chosen.length?metrics:'')+speedBlock+(cardFieldOn('compact','price')?priceRow:'')+(cardFieldOn('compact','traffic')?compactMonthly:'')+(cardFieldOn('compact','boot')?bootLine:'')+routerInfo+alert+'</article>';
  }
- return cardStart+favButton+infoButton +header+(chosen.length?metrics:'')+speedBlock+(cardFieldOn('cards','cumulative')?cumulative:'')+(cardFieldOn('cards','tags')?labels:'')+(cardFieldOn('cards','traffic')?(quotaBar||(has?'<div class="compact-month"><span>'+billing.label+'流量</span><b>'+planAmountGB(used/1000000000)+'</b></div>':'')):'')+(cardFieldOn('cards','price')?priceRow:'')+(cardFieldOn('cards','boot')?bootLine:'')+routerInfo+alert+'</article>';
+ return cardStart+header+(chosen.length?metrics:'')+speedBlock+(cardFieldOn('cards','cumulative')?cumulative:'')+(cardFieldOn('cards','tags')?labels:'')+(cardFieldOn('cards','traffic')?(quotaBar||(has?'<div class="compact-month"><span>'+billing.label+'流量</span><b>'+planAmountGB(used/1000000000)+'</b></div>':'')):'')+(cardFieldOn('cards','price')?priceRow:'')+(cardFieldOn('cards','boot')?bootLine:'')+routerInfo+alert+'</article>';
 }
 async function alertsLoad(){try{const r=await fetch('/api/v1/alerts');if(!r.ok)return;const d=await r.json(),a=d.settings;$('a-offline').value=a.offline_seconds;$('a-cpu').value=a.cpu_threshold;$('a-memory').value=a.memory_threshold;$('a-disk').value=a.disk_threshold;$('a-duration').value=a.duration_seconds;$('a-webhook').value=a.webhook||'';renderAlerts(d.events)}catch(e){$('alerts-status').textContent=e.message}}
 function alertAge(start,end){const seconds=Math.max(0,Math.floor((end||Date.now()/1000)-start));return seconds<60?seconds+'秒':seconds<3600?Math.floor(seconds/60)+'分钟':seconds<86400?Math.floor(seconds/3600)+'小时':Math.floor(seconds/86400)+'天'}

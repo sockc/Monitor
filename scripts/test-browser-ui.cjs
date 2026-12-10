@@ -5,8 +5,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');const path=require('node:path');
 const [fixture,out]=process.argv.slice(2);fs.mkdirSync(out,{recursive:true});
 const now=Math.floor(Date.now()/1000),seen=new Date().toISOString();
-const base={hostname:'test-host',os:'Linux',arch:'amd64',agent_version:'v0.9.19.3',cpu:23.2,memory:52.1,disk:38.2,rx_speed:420000,tx_speed:120000,rx_bytes:120000000,tx_bytes:30000000,cpu_cores:4,memory_used:2147483648,memory_total:4294967296,disk_used:15000000000,disk_total:50000000000,uptime:123456,online:true,last_seen:seen,group:'云服务器',location:'新加坡',profile:{price_value:20,price_currency:'USD',billing_cycle:'year',port_mbps:1000,has_ipv4:1,has_ipv6:0}};
-const nodes=[{...base,name:'n-online',display_name:'在线测试节点',favorite:true,sort_order:1},{...base,name:'n-offline',display_name:'离线测试节点',online:false,last_seen:new Date(Date.now()-600000).toISOString(),sort_order:2},{...base,name:'n-pending',display_name:'等待接入',online:false,last_seen:'0001-01-01T00:00:00Z',sort_order:3},{...base,name:'n-router',display_name:'OpenWrt 路由器',os:'OpenWrt',group:'路由器',temperature_c:49.3,wan_interface:'eth0',sort_order:2.5}];
+const base={country_code:'DE',hostname:'test-host',os:'Linux',arch:'amd64',agent_version:'v0.9.19.3',cpu:23.2,memory:52.1,disk:38.2,rx_speed:420000,tx_speed:120000,rx_bytes:120000000,tx_bytes:30000000,cpu_cores:4,memory_used:2147483648,memory_total:4294967296,disk_used:15000000000,disk_total:50000000000,uptime:123456,online:true,last_seen:seen,group:'云服务器',location:'新加坡',profile:{price_value:20,price_currency:'USD',billing_cycle:'year',port_mbps:1000,has_ipv4:1,has_ipv6:0}};
+const nodes=[{...base,name:'n-online',display_name:'在线测试节点',favorite:true,sort_order:1},{...base,name:'n-offline',display_name:'离线测试节点',country_code:'US',online:false,last_seen:new Date(Date.now()-600000).toISOString(),sort_order:2},{...base,name:'n-pending',display_name:'等待接入',online:false,last_seen:'0001-01-01T00:00:00Z',sort_order:3},{...base,name:'n-router',display_name:'OpenWrt 路由器 · 很长的服务器名称测试',os:'OpenWrt',group:'路由器',temperature_c:49.3,wan_interface:'eth0',sort_order:2.5}];
 const periods=Object.fromEntries(nodes.map(n=>[n.name,{timezone:'UTC',quota_gb:1000,today_rx:2000,today_tx:3000,month_rx:24000000000,month_tx:12000000000,has_samples:true,expires_on:''}]));
 const settings={offline_seconds:60,cpu_threshold:90,memory_threshold:90,disk_threshold:90,duration_seconds:60,webhook:''};
 const points=Array.from({length:12},(_,i)=>({time:now-(12-i)*1800,cpu:20+i*3,memory:50+i,disk:33,cpu_min:10,cpu_max:85,memory_min:30,memory_max:80,disk_min:30,disk_max:35,count:12}));
@@ -17,13 +17,14 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try{
- for(const [label,width,height] of [['desktop',1440,900],['mobile',390,844],['narrow',320,700]]){
+ for(const [label,width,height] of [['desktop',1440,900],['tablet',540,900],['mobile',390,844],['narrow',320,700]]){
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:label==='desktop'?1:2,isMobile:label!=='desktop',hasTouch:label!=='desktop'});
   const errors=[];const requests=[];let policy={global:{...policyDefault},nodes:{}};let management={global:{...settings},policies:{},audit:[]};let limits={};let webBackups=[];const cyclePeriods=JSON.parse(JSON.stringify(periods));page.on('pageerror',e=>errors.push(String(e)));
   await page.route('http://monitor.test/**',async route=>{
    const url=new URL(route.request().url()),p=url.pathname;
    if(p.startsWith('/api/v1/')){
     requests.push(p+url.search);let data;
+    if(p.endsWith('/node-ui')&&route.request().method()==='POST'){const v=route.request().postDataJSON();if(v.action==='favorite'){nodes.find(n=>n.name===v.name).favorite=v.favorite;return route.fulfill({status:204})}}
     if(p.endsWith('/web-backups')&&route.request().method()==='POST'){const v=route.request().postDataJSON();if(v.action==='create'){const item={id:'web-20261210-010203-aabbccddeeff0011',created:now,bytes:1048576,sha256:'a'.repeat(64)};webBackups.push(item);return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(item)})}if(v.action==='verify')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(webBackups[0])});if(v.action==='delete'){webBackups=webBackups.filter(x=>x.id!==v.id);return route.fulfill({status:204})}return route.fulfill({status:400})}
     if(p.endsWith('/node-limits')&&route.request().method()==='POST'){const v=route.request().postDataJSON();limits[v.name]=v;Object.assign(cyclePeriods[v.name],{reset_day:v.reset_day,cycle_rx:84000000000,cycle_tx:6000000000,cycle_has_samples:true,cycle_start:Date.UTC(2026,10,15)/1000,cycle_end:Date.UTC(2026,11,15)/1000});return route.fulfill({status:204})}
     if(p.endsWith('/management-policy')&&route.request().method()==='POST'){const v=route.request().postDataJSON();management.policies[v.name]=v;management.audit.unshift({at:now,node:v.name,action:'alert_policy_saved'});return route.fulfill({status:204})}
@@ -31,7 +32,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
     if(p.endsWith('/nodes'))data=nodes;
     else if(p.endsWith('/traffic-summary'))data=cyclePeriods;
     else if(p.endsWith('/node-limits'))data=limits;
-    else if(p.endsWith('/alerts'))data={settings,events:[{node:'n-offline',kind:'offline',start:now-600,end:0}]};
+    else if(p.endsWith('/alerts'))data={settings,events:[{node:'n-offline',kind:'offline',start:now-600,end:0},{node:'n-online',kind:'offline',start:now-60,end:0},{node:'n-offline',kind:'cpu',start:now-620,end:0}]};
     else if(p.endsWith('/history'))data=points;
     else if(p.endsWith('/traffic'))data=traffic;
     else if(p.endsWith('/uptime'))data=[{hours:24,percent:100,observed_minutes:1440,expected_minutes:1440}];
@@ -68,12 +69,31 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await click('[data-node-filter="offline"]');await count(1);
   await page.reload();await count(1);
   await click('[data-node-filter="all"]');await count(4);
+  const assertCardHeader=async()=>{
+   const failures=await page.locator('#nodes [data-node]').evaluateAll(cards=>{
+    const failures=[];const overlap=(a,b)=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>.75&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>.75;
+    for(const c of cards){
+     const header=c.querySelector('.card-identity'),main=c.querySelector('.card-identity-main'),actions=c.querySelector('.card-identity-actions'),status=c.querySelector('.state-text'),fav=c.querySelector('.node-favorite-trigger'),info=c.querySelector('.node-info-trigger');
+     if(!header||!main||!actions||!status||!fav||!info){failures.push(c.dataset.node+' missing header elements');continue}
+     const h=header.getBoundingClientRect(),m=main.getBoundingClientRect(),a=actions.getBoundingClientRect(),boxes=[status,fav,info].map(x=>x.getBoundingClientRect()),card=c.getBoundingClientRect();
+     if(overlap(m,a))failures.push(c.dataset.node+' identity overlaps actions');
+     for(let i=0;i<boxes.length;i++){const x=boxes[i];if(x.width<=0||x.height<=0||x.left<h.left-1||x.right>h.right+1||x.top<h.top-1||x.bottom>h.bottom+1||x.left<card.left||x.right>card.right)failures.push(c.dataset.node+' clipped control '+i);for(let j=i+1;j<boxes.length;j++)if(overlap(x,boxes[j]))failures.push(c.dataset.node+' overlapping controls '+i+'/'+j)}
+     for(const button of [fav,info])if(getComputedStyle(button).position!=='static')failures.push(c.dataset.node+' floating button');
+     if(status.scrollWidth>status.clientWidth+1)failures.push(c.dataset.node+' clipped status text');
+     if(c.dataset.node==='n-online'&&status.textContent!=='在线')failures.push('stale offline event overrides actual online status');
+     if(c.dataset.node==='n-offline'){const t=c.innerText;if(status.textContent!=='离线'||(t.match(/最后在线/g)||[]).length!==1||t.includes('节点离线')||t.includes('上次在线')||!t.includes('CPU 使用率过高'))failures.push('offline duplicate or independent alert missing: '+t)}
+     if(c.dataset.node==='n-pending'&&(status.textContent!=='待接入'||c.innerText.includes('最后在线')||(c.innerText.match(/等待首次上报/g)||[]).length!==1))failures.push('pending state invalid');
+    }return failures
+   });assert.deepEqual(failures,[],label+' card header '+failures.join('; '));
+  };
   for(const layout of ['cards','compact','list']){
    if(label==='desktop')await click('[data-layout="'+layout+'"].layout-button');
    else await page.locator('#mobile-layout-select').selectOption(layout);
    await page.waitForFunction(l=>document.getElementById('nodes').dataset.layout===l,layout);
-   await checkOverflow('layout '+layout);await assertFlat();
+   for(const theme of ['glass','dark','light']){await page.locator('#theme-select').selectOption(theme);await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);await checkOverflow('layout '+layout+' '+theme);await assertFlat();await assertCardHeader();await page.screenshot({path:path.join(out,label+'-header-'+layout+'-'+theme+'.png'),fullPage:true})}
   }
+  const star=page.locator('#nodes [data-node="n-online"] .node-favorite-trigger');const initial=await star.getAttribute('aria-pressed');await star.click();await page.waitForFunction(initial=>document.querySelector('#nodes [data-node="n-online"] .node-favorite-trigger').getAttribute('aria-pressed')!==initial,initial);assert.equal(await page.locator('#view-overview').isVisible(),true);await star.click();await page.waitForFunction(initial=>document.querySelector('#nodes [data-node="n-online"] .node-favorite-trigger').getAttribute('aria-pressed')===initial,initial);
+  await page.locator('#nodes [data-node="n-online"] .node-info-trigger').click();await page.locator('#node-quick-info').waitFor({state:'visible'});assert.equal(await page.locator('#view-overview').isVisible(),true);await page.keyboard.press('Escape');await page.locator('#node-quick-info').waitFor({state:'hidden'});
   assert.equal(await page.locator('#node-group').count(),0);
   assert.equal(await page.locator('#node-search').isVisible(),false);
   assert.equal(await page.locator('[data-view="settings"] + #nav-search-toggle').count(),1);

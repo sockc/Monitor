@@ -89,4 +89,26 @@ body>header #nav-search-toggle[aria-expanded=true]{color:var(--m-accent)!importa
 .web-backup-row>div:first-child{min-width:0;flex:1 1 180px;display:grid;gap:4px;overflow-wrap:anywhere}
 .web-backup-digest{font-family:monospace;font-size:10px;color:var(--m-muted);overflow-wrap:anywhere}
 .web-backup-actions{display:flex;gap:5px;flex-wrap:wrap}
+/* V0.9.22.1: status and both controls participate in the same flex flow.
+   Wrap the whole action group on truly narrow cards, never overlay text. */
+#view-overview .server-grid .dashboard-node.glass-node .card-identity{
+ display:flex!important;align-items:center!important;justify-content:space-between!important;flex-wrap:wrap!important;
+ padding:0!important;gap:6px 8px!important;width:100%;box-sizing:border-box;min-width:0;text-align:left!important
+}
+#view-overview .glass-node .card-identity-main{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 100px;overflow:hidden}
+#view-overview .glass-node .card-identity-main .identity-text{flex:1 1 0;min-width:0;max-width:none!important;overflow:hidden;align-items:flex-start!important;text-align:left!important}
+#view-overview .glass-node .card-identity-main .identity-text strong,#view-overview .glass-node .card-identity-main .identity-text small{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#view-overview .glass-node .card-identity-actions{display:flex;align-items:center;justify-content:flex-end;flex:0 0 auto;gap:5px;margin-left:auto;white-space:nowrap}
+#view-overview .server-grid .dashboard-node.glass-node .card-identity-actions .state-text{flex:0 0 auto!important;margin:0!important;white-space:nowrap!important;position:static!important;line-height:1.25}
+#view-overview .server-grid .dashboard-node.glass-node .card-identity-actions button{
+ position:static!important;inset:auto!important;transform:none!important;float:none!important;flex:0 0 26px!important;
+ width:26px!important;height:26px!important;min-width:26px!important;min-height:26px!important;max-width:26px!important;box-sizing:border-box;
+ padding:0!important;margin:0!important;display:grid!important;place-items:center!important;line-height:1!important
+}
+#view-overview .glass-node .card-identity-actions .node-favorite-trigger{font-size:18px!important}
+#view-overview .glass-node .card-identity-actions .node-info-trigger{font-size:14px!important}
+#view-overview .glass-node .card-alerts span{max-width:100%;overflow-wrap:anywhere;box-sizing:border-box}
+@media(max-width:779px){
+ #view-overview .server-grid .dashboard-node.glass-node .card-identity-actions button{flex-basis:28px!important;width:28px!important;min-width:28px!important;max-width:28px!important;height:28px!important;min-height:28px!important}
+}
 `
