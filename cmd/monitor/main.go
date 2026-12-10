@@ -160,6 +160,7 @@ func main(){
   w.WriteHeader(204)
  })
  authorized:=auth.require
+ registerBootStability(mux,s,authorized)
  registerManagementPolicy(mux,s,authorized)
  registerAgentOperations(mux,s,authorized)
  registerAgentUpgrades(mux,s,authorized)
