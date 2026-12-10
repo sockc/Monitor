@@ -42,7 +42,12 @@ func observeServerRuntime(ctx context.Context,db *sql.DB,now time.Time,mode stri
  if e!=nil{return e}
  // Never create negative, overlapping or retroactive intervals if the clock
  // moves backward. Once it catches up a later observation can continue.
- if ts<last{return nil}
+ if ts<last{
+  // A final in-flight pulse can commit just after listener closure.
+  // Do not move the checkpoint backward; still mark the stop boundary.
+  if mode!="stop"{return nil}
+  ts=last
+ }
  if stopped&&mode=="stop"{return nil}
  kind:=""
  if ts>last{

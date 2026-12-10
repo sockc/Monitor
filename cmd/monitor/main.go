@@ -401,7 +401,7 @@ func main(){
  defer stop()
  // Bind before recording startup: a failed bind is not an observed running server.
  listener,e:=net.Listen("tcp",*listen)
- if e!=nil{log.Printf("server bind: %v",e);return}
+ if e!=nil{log.Fatalf("server bind: %v",e)}
  defer listener.Close()
  runtimeCtx,runtimeCancel:=context.WithTimeout(context.Background(),4*time.Second)
  if e=observeServerRuntime(runtimeCtx,db,time.Now(),"start");e!=nil{log.Printf("server observation start: %v",e)}

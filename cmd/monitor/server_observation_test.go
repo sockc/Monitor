@@ -75,3 +75,15 @@ func TestServerObservationHTTPGuards(t *testing.T){
  w:=send("GET",true);var out ServerObservation
  if w.Code!=200||w.Header().Get("Cache-Control")!="no-store"||json.Unmarshal(w.Body.Bytes(),&out)!=nil||out.FirstSeen!=0||len(out.Recent)!=0{t.Fatal(w.Code,w.Body.String())}
 }
+
+func TestServerStopAfterConcurrentPulse(t *testing.T){
+ db:=bootTestDB(t);base:=int64(1796860800)
+ observeServerTest(t,db,base,"start")
+ observeServerTest(t,db,base+30,"pulse")
+ observeServerTest(t,db,base+29,"stop")
+ stopped,e:=queryServerObservation(context.Background(),db)
+ if e!=nil||!stopped.Stopped||stopped.LastSeen!=base+30{t.Fatal(stopped,e)}
+ observeServerTest(t,db,base+100,"start")
+ out,e:=queryServerObservation(context.Background(),db)
+ if e!=nil||len(out.Recent)!=1||out.Recent[0]!=(ServerObservationGap{base+30,base+100,"server_stopped"}){t.Fatal(out,e)}
+}
