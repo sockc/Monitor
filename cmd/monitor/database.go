@@ -64,8 +64,10 @@ func openDB(path string)(*sql.DB,error){
  "CREATE TABLE IF NOT EXISTS traffic_baseline(name TEXT PRIMARY KEY,ts INTEGER NOT NULL,payload TEXT NOT NULL)",
  "CREATE TABLE IF NOT EXISTS heartbeat_minutes(name TEXT NOT NULL,ts INTEGER NOT NULL,PRIMARY KEY(name,ts))",
  "CREATE INDEX IF NOT EXISTS idx_heartbeat_minutes_ts ON heartbeat_minutes(ts)",
- "CREATE TABLE IF NOT EXISTS boot_cycles(name TEXT NOT NULL,id INTEGER NOT NULL,boot_estimate INTEGER NOT NULL,first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,last_uptime INTEGER NOT NULL,ended_at INTEGER NOT NULL DEFAULT 0,close_reason TEXT NOT NULL DEFAULT '',gap_count INTEGER NOT NULL DEFAULT 0,gap_seconds INTEGER NOT NULL DEFAULT 0,longest_gap INTEGER NOT NULL DEFAULT 0,boot_id TEXT NOT NULL DEFAULT '',PRIMARY KEY(name,id))",
+ "CREATE TABLE IF NOT EXISTS boot_cycles(name TEXT NOT NULL,id INTEGER NOT NULL,boot_estimate INTEGER NOT NULL,first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,last_uptime INTEGER NOT NULL,ended_at INTEGER NOT NULL DEFAULT 0,close_reason TEXT NOT NULL DEFAULT '',gap_count INTEGER NOT NULL DEFAULT 0,gap_seconds INTEGER NOT NULL DEFAULT 0,longest_gap INTEGER NOT NULL DEFAULT 0,boot_id TEXT NOT NULL DEFAULT '',server_overlap_count INTEGER NOT NULL DEFAULT 0,server_overlap_seconds INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(name,id))",
  "CREATE UNIQUE INDEX IF NOT EXISTS boot_cycle_active ON boot_cycles(name) WHERE close_reason=''",
+ "CREATE TABLE IF NOT EXISTS server_observation_state(id INTEGER PRIMARY KEY CHECK(id=1),first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,stopped INTEGER NOT NULL DEFAULT 0)",
+ "CREATE TABLE IF NOT EXISTS server_observation_gaps(start INTEGER PRIMARY KEY,end INTEGER NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('server_stopped','server_restart_unobserved','server_observation_gap')))",
  "CREATE TABLE IF NOT EXISTS boot_gaps(name TEXT NOT NULL,cycle_id INTEGER NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL,cause TEXT NOT NULL DEFAULT 'unknown',PRIMARY KEY(name,cycle_id,start))",
  "CREATE TABLE IF NOT EXISTS agent_stability_events(name TEXT NOT NULL,id TEXT NOT NULL,credential_hash TEXT NOT NULL,boot_id TEXT NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL,start_uptime INTEGER NOT NULL,end_uptime INTEGER NOT NULL,kind TEXT NOT NULL,interrupted INTEGER NOT NULL,received INTEGER NOT NULL,PRIMARY KEY(name,id))",
  "CREATE INDEX IF NOT EXISTS agent_stability_recent ON agent_stability_events(name,end DESC,id)",
@@ -133,6 +135,11 @@ func openDB(path string)(*sql.DB,error){
  var bootIDColumn int
  if err=db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('boot_cycles') WHERE name='boot_id'").Scan(&bootIDColumn);err!=nil{db.Close();return nil,err}
  if bootIDColumn==0{if _,err=db.Exec("ALTER TABLE boot_cycles ADD COLUMN boot_id TEXT NOT NULL DEFAULT ''");err!=nil{db.Close();return nil,fmt.Errorf("boot ID migration: %w",err)}}
+ for _,column:=range []string{"server_overlap_count","server_overlap_seconds"}{
+  var exists int
+  if err=db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('boot_cycles') WHERE name=?",column).Scan(&exists);err!=nil{db.Close();return nil,err}
+  if exists==0{if _,err=db.Exec("ALTER TABLE boot_cycles ADD COLUMN "+column+" INTEGER NOT NULL DEFAULT 0");err!=nil{db.Close();return nil,fmt.Errorf("server overlap migration: %w",err)}}
+ }
  return db,nil
 }
 type tokenReader interface{QueryRowContext(context.Context,string,...any)*sql.Row}

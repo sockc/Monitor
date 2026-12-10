@@ -31,6 +31,8 @@ type PersistentBootCycle struct {
  GapCount int64 `json:"gap_count"`
  GapSeconds int64 `json:"gap_seconds"`
  LongestGap int64 `json:"longest_gap_seconds"`
+ ServerOverlapCount int64 `json:"server_overlap_count"`
+ ServerOverlapSeconds int64 `json:"server_overlap_seconds"`
 }
 type PersistentBootGap struct {
  Start int64 `json:"start"`
@@ -40,6 +42,7 @@ type PersistentBootGap struct {
 }
 type PersistentBootStats struct {
  Scope string `json:"scope"`
+ ServerObservedSince int64 `json:"server_observed_since,omitempty"`
  ThresholdSeconds int64 `json:"threshold_seconds"`
  Current *PersistentBootCycle `json:"current"`
  Previous []PersistentBootCycle `json:"previous"`
@@ -48,12 +51,12 @@ type PersistentBootStats struct {
  UnconfirmedSeconds int64 `json:"unconfirmed_seconds,omitempty"`
 }
 
-const bootCycleColumns="id,boot_estimate,first_seen,last_seen,last_uptime,ended_at,close_reason,gap_count,gap_seconds,longest_gap,boot_id"
+const bootCycleColumns="id,boot_estimate,first_seen,last_seen,last_uptime,ended_at,close_reason,gap_count,gap_seconds,longest_gap,boot_id,server_overlap_count,server_overlap_seconds"
 
 type bootCycleScanner interface { Scan(...any) error }
 func scanBootCycle(row bootCycleScanner)(PersistentBootCycle,error){
  var c PersistentBootCycle
- e:=row.Scan(&c.ID,&c.BootEstimate,&c.FirstSeen,&c.LastSeen,&c.LastUptime,&c.EndedAt,&c.CloseReason,&c.GapCount,&c.GapSeconds,&c.LongestGap,&c.BootID)
+ e:=row.Scan(&c.ID,&c.BootEstimate,&c.FirstSeen,&c.LastSeen,&c.LastUptime,&c.EndedAt,&c.CloseReason,&c.GapCount,&c.GapSeconds,&c.LongestGap,&c.BootID,&c.ServerOverlapCount,&c.ServerOverlapSeconds)
  return c,e
 }
 func bootAbs(x int64)int64{if x<0{return -x};return x}
@@ -83,14 +86,19 @@ func observeBootCycleTx(ctx context.Context,tx *sql.Tx,s Sample)error{
   reason:=""
   if prev.BootID!=""&&s.BootID!=""&&prev.BootID!=s.BootID{reason="boot_id_changed"}else if du< -2{reason="uptime_reset"}else if bootAbs(dt-du)>bootStepTolerance||bootAbs(estimate-prev.BootEstimate)>bootEstimateAnchorTolerance{reason="continuity_uncertain"}
   if reason==""{
-   gap:=int64(0)
+   gap,serverSeconds,serverCount:=int64(0),int64(0),int64(0)
    if dt>=bootGapThresholdSeconds{
     gap=dt
-    if _,e=tx.ExecContext(ctx,"INSERT INTO boot_gaps(name,cycle_id,start,end,cause) VALUES(?,?,?,?,'unknown')",s.Name,prev.ID,prev.LastSeen,ts);e!=nil{return e}
+    cause:="unknown"
+    serverSeconds,e=serverOverlapTx(ctx,tx,prev.LastSeen,ts)
+    if e!=nil{return e}
+    // Overlap means possible Server involvement, not proven cause.
+    if serverSeconds>0{cause="server_overlap";serverCount=1}
+    if _,e=tx.ExecContext(ctx,"INSERT INTO boot_gaps(name,cycle_id,start,end,cause) VALUES(?,?,?,?,?)",s.Name,prev.ID,prev.LastSeen,ts,cause);e!=nil{return e}
     // Bounded details; lifetime cycle totals survive detail pruning.
     if _,e=tx.ExecContext(ctx,"DELETE FROM boot_gaps WHERE name=? AND cycle_id=? AND start NOT IN (SELECT start FROM boot_gaps WHERE name=? AND cycle_id=? ORDER BY start DESC LIMIT ?)",s.Name,prev.ID,s.Name,prev.ID,bootCycleGapLimit);e!=nil{return e}
    }
-   _,e=tx.ExecContext(ctx,"UPDATE boot_cycles SET last_seen=?,last_uptime=?,boot_id=CASE WHEN boot_id='' THEN ? ELSE boot_id END,gap_count=gap_count+CASE WHEN ?>0 THEN 1 ELSE 0 END,gap_seconds=gap_seconds+?,longest_gap=MAX(longest_gap,?) WHERE name=? AND id=?",ts,u,s.BootID,gap,gap,gap,s.Name,prev.ID)
+   _,e=tx.ExecContext(ctx,"UPDATE boot_cycles SET last_seen=?,last_uptime=?,boot_id=CASE WHEN boot_id='' THEN ? ELSE boot_id END,gap_count=gap_count+CASE WHEN ?>0 THEN 1 ELSE 0 END,gap_seconds=gap_seconds+?,longest_gap=MAX(longest_gap,?),server_overlap_count=server_overlap_count+?,server_overlap_seconds=server_overlap_seconds+? WHERE name=? AND id=?",ts,u,s.BootID,gap,gap,gap,serverCount,serverSeconds,s.Name,prev.ID)
    return e
   }
   if e=closeBootCycleTx(ctx,tx,s.Name,reason);e!=nil{return e}
@@ -110,6 +118,7 @@ func queryPersistentBootStats(ctx context.Context,db *sql.DB,name string,now tim
  var revoked int
  if e=tx.QueryRowContext(ctx,"SELECT EXISTS(SELECT 1 FROM agent_tokens WHERE name=? AND hash='REVOKED')",name).Scan(&revoked);e!=nil{return out,e}
  if revoked!=0{return out,sql.ErrNoRows}
+ if e=tx.QueryRowContext(ctx,"SELECT first_seen FROM server_observation_state WHERE id=1").Scan(&out.ServerObservedSince);e!=nil&&e!=sql.ErrNoRows{return out,e}
  rows,e:=tx.QueryContext(ctx,"SELECT "+bootCycleColumns+" FROM boot_cycles WHERE name=? ORDER BY id DESC LIMIT ?",name,bootCycleHistoryLimit);if e!=nil{return out,e}
  for rows.Next(){
   c,e:=scanBootCycle(rows);if e!=nil{rows.Close();return out,e}

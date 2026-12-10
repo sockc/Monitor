@@ -164,6 +164,7 @@ func main(){
  authorized:=auth.require
  registerBootStability(mux,s,authorized)
  registerBootCycles(mux,s,authorized)
+ registerServerObservation(mux,s,authorized)
  registerAgentStability(mux,s,key,authorized)
  registerManagementPolicy(mux,s,authorized)
  registerAgentOperations(mux,s,authorized)
@@ -398,8 +399,16 @@ func main(){
  })
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
  defer stop()
+ // Bind before recording startup: a failed bind is not an observed running server.
+ listener,e:=net.Listen("tcp",*listen)
+ if e!=nil{log.Printf("server bind: %v",e);return}
+ defer listener.Close()
+ runtimeCtx,runtimeCancel:=context.WithTimeout(context.Background(),4*time.Second)
+ if e=observeServerRuntime(runtimeCtx,db,time.Now(),"start");e!=nil{log.Printf("server observation start: %v",e)}
+ runtimeCancel()
  var background sync.WaitGroup
- background.Add(4)
+ background.Add(5)
+ go func(){defer background.Done();runServerObservation(ctx,db)}()
  go func(){defer background.Done();t:=time.NewTicker(15*time.Second);defer t.Stop();for{select{case <-ctx.Done():return;case now:=<-t.C:s.Lock();fc,cancel:=context.WithTimeout(ctx,5*time.Second);if e:=s.resources.flush(fc,s.db,now,false);e!=nil&&ctx.Err()==nil{log.Printf("resource history flush: %v",e)};cancel();s.Unlock()}}}()
  go func(){defer background.Done();startAlertLoop(ctx,s)}()
  // Full snapshots are only a compatibility fallback; normal current state is memory-first.
@@ -417,11 +426,16 @@ func main(){
   if err:=srv.Shutdown(shutdownCtx);err!=nil{log.Printf("http shutdown: %v",err);_ = srv.Close()}
   close(shutdownDone)
  }()
- serveErr:=srv.ListenAndServe()
+ serveErr:=srv.Serve(listener)
+ stoppedAt:=time.Now()
  if serveErr!=nil&&!errors.Is(serveErr,http.ErrServerClosed){log.Printf("server: %v",serveErr)}
  stop()
  <-shutdownDone
  background.Wait()
+ // Record the listener stop, not the later completion of resource flushing.
+ runtimeCtx,runtimeCancel=context.WithTimeout(context.Background(),4*time.Second)
+ if e=observeServerRuntime(runtimeCtx,db,stoppedAt,"stop");e!=nil{log.Printf("server observation stop: %v",e)}
+ runtimeCancel()
  s.Lock();fc,cancel:=context.WithTimeout(context.Background(),10*time.Second);if e:=s.resources.flush(fc,s.db,time.Now(),true);e!=nil{log.Printf("final optional resource flush: %v",e)};cancel();s.Unlock()
  if e:=s.save();e!=nil{log.Printf("final snapshot: %v",e)}
  if serveErr!=nil&&!errors.Is(serveErr,http.ErrServerClosed){os.Exit(1)}
