@@ -9,3 +9,13 @@ func TestV021HomeSearchAndSummary(t *testing.T){
  if strings.Contains(appJS,"row-group"){t.Fatal("legacy group editor still visible")}
  for _,old:=range []string{"collapsedGroups","data-group-header","dataset.groupHeader","const grouped=new Map()"}{if strings.Contains(appJS,old){t.Errorf("legacy homepage grouping remains: %s",old)}}
 }
+
+func TestV09221CardHeaderContracts(t *testing.T){
+ for _,v:=range []string{"card-identity-main","card-identity-actions","if(event.kind==='offline')continue","最后在线 ","const listStat=online?parts.join(' · '):''"}{if !strings.Contains(appJS,v){t.Errorf("missing %s",v)}}
+ for _,v:=range []string{"节点离线 · 最后在线","上次在线：","return cardStart+favButton+infoButton"}{if strings.Contains(appJS,v){t.Errorf("legacy duplicate/floating markup: %s",v)}}
+ for _,v:=range []string{"flex-wrap:wrap!important","position:static!important","card-identity-actions button"}{if !strings.Contains(uiV021CSS,v){t.Errorf("missing hotfix CSS %s",v)}}
+}
+
+func TestV09221NarrowInfoClickOnly(t *testing.T){
+ if !strings.Contains(appJS,"!quickInfoPinned&&!window.matchMedia('(max-width:779px)').matches")||!strings.Contains(appJS,"if(narrow&&!quickInfoPinned){hideNodeInfo();return}"){t.Fatal("narrow viewport hover must not intercept click with modal backdrop")}
+}
