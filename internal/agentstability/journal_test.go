@@ -8,6 +8,8 @@ import (
  "os"
  "path/filepath"
  "strings"
+ "sync"
+ "sync/atomic"
  "testing"
  "time"
 )
@@ -17,10 +19,12 @@ func privateTemp(t *testing.T)string{t.Helper();p:=t.TempDir();if e:=os.Chmod(p,
 func TestJournalRestartReplayAndAck(t *testing.T){
  dir:=privateTemp(t)
  status,ack:=404,false
+ var mu sync.Mutex
  var batches []Batch
  server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if r.URL.Path!="/api/v1/agent-stability"||r.Header.Get("Authorization")!="Bearer secret"{t.Error("bad request")}
   var b Batch;if e:=json.NewDecoder(r.Body).Decode(&b);e!=nil{t.Error(e)}
+  mu.Lock();defer mu.Unlock()
   batches=append(batches,b)
   if ack{w.Header().Set("X-Monitor-Stability-Ack","1")};w.WriteHeader(status)
  }));defer server.Close()
@@ -35,13 +39,15 @@ func TestJournalRestartReplayAndAck(t *testing.T){
  j.Recovery(base.Add(70*time.Second),170)
  if len(j.state.Pending)!=1||j.state.Pending[0].End-j.state.Pending[0].Start!=70{t.Fatal(j.state)}
  j.Flush(context.Background(),server.URL,"node","secret")
- if len(j.state.Pending)!=1||len(batches)!=1{t.Fatal(j.state,batches)}
- status=204;j.retry=time.Time{}
+ mu.Lock();valid:=len(batches)==1;mu.Unlock()
+ if len(j.state.Pending)!=1||!valid{t.Fatal(j.state)}
+ mu.Lock();status=204;mu.Unlock();j.retry=time.Time{}
  j.Flush(context.Background(),server.URL,"node","secret")
  if len(j.state.Pending)!=1{t.Fatal("generic 204 lost event")}
- ack=true;j.retry=time.Time{}
+ mu.Lock();ack=true;mu.Unlock();j.retry=time.Time{}
  j.Flush(context.Background(),server.URL,"node","secret")
- if len(j.state.Pending)!=0||len(batches)!=3||batches[0].Events[0]!=batches[2].Events[0]{t.Fatal(j.state,batches)}
+ mu.Lock();valid=len(batches)==3&&len(batches[0].Events)==1&&len(batches[2].Events)==1&&batches[0].Events[0]==batches[2].Events[0];mu.Unlock()
+ if len(j.state.Pending)!=0||!valid{t.Fatal(j.state)}
  j=NewJournal(dir,server.URL,"node","secret",bootA)
  if len(j.state.Pending)!=0||j.state.Open!=nil{t.Fatal(j.state)}
  raw,e:=os.ReadFile(filepath.Join(dir,"stability-v1.json"));if e!=nil||strings.Contains(string(raw),"secret"){t.Fatal(e)}
@@ -68,10 +74,10 @@ func TestJournalNoBootIDDoesNotResumeOpenEvent(t *testing.T){
  if len(j.state.Pending)!=1||j.state.Open!=nil{t.Fatal(j.state)}
 }
 func TestJournalRedirectNeverAcknowledged(t *testing.T){
- var redirected bool
- other:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){redirected=true;w.Header().Set("X-Monitor-Stability-Ack","1");w.WriteHeader(204)}));defer other.Close()
+ var redirected atomic.Bool
+ other:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){redirected.Store(true);w.Header().Set("X-Monitor-Stability-Ack","1");w.WriteHeader(204)}));defer other.Close()
  server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){http.Redirect(w,r,other.URL,307)}));defer server.Close()
  j:=NewJournal("",server.URL,"node","secret",bootA);base:=time.Unix(1796860800,0)
  j.Failure(base,100,"transport");j.Recovery(base.Add(time.Second),101);j.Flush(context.Background(),server.URL,"node","secret")
- if redirected||len(j.state.Pending)!=1{t.Fatal(redirected,j.state)}
+ if redirected.Load()||len(j.state.Pending)!=1{t.Fatal(redirected.Load(),j.state)}
 }

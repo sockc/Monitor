@@ -48,6 +48,10 @@ curl -fLsS --retry 3 "$ROOT/monitor-linux-$ARCH" -o "$T/monitor"
 curl -fLsS --retry 3 "$ROOT/SHA256SUMS" -o "$T/SHA256SUMS"
 (cd "$T";grep "monitor-linux-$ARCH$" SHA256SUMS | sed -E "s@[^[:space:]]*monitor-linux-$ARCH@monitor@" | sha256sum -c -)
 systemctl is-active --quiet "monitor-$MODE.service" || { echo "service not running" >&2;exit 1; }
+# Direct callers must not replace a shared binary without the Server backup.
+if [[ "$MODE" == agent ]] && systemctl cat monitor-server.service >/dev/null 2>&1;then
+ echo "Server unit is present; use sudo monitorctl upgrade server for shared-binary backup and restart" >&2;exit 1
+fi
 if cmp -s "$T/monitor" /usr/local/bin/monitor;then echo "Already installed: $VERSION; no backup or restart needed";exit 0;fi
 echo "[2/5] Verified database backup (Server only)"
 if [[ "$MODE" == server ]];then
