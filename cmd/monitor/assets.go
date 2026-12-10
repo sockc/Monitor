@@ -512,7 +512,10 @@ function positionNodeInfo(){
  const panel=$('node-quick-info');if(panel.hidden||!quickInfoNode)return;
  const btn=[...document.querySelectorAll('#nodes .node-info-trigger')].find(b=>b.dataset.infoNode===quickInfoNode);
  if(!btn){hideNodeInfo();return}
- if(window.matchMedia('(max-width:779px)').matches){panel.style.left='';panel.style.top='';return}
+ const narrow=window.matchMedia('(max-width:779px)').matches;
+ if(narrow&&!quickInfoPinned){hideNodeInfo();return}
+ $('node-info-backdrop').hidden=!narrow;
+ if(narrow){panel.style.left='';panel.style.top='';return}
  const rect=btn.getBoundingClientRect(),w=panel.offsetWidth,h=panel.offsetHeight;
  const left=Math.max(10,Math.min(rect.right-w,window.innerWidth-w-10));
  const below=rect.bottom+9,above=rect.top-h-9;
@@ -677,7 +680,9 @@ $('nodes').addEventListener('keydown',e=>{
 });
 $('nodes').addEventListener('pointerover',e=>{
  const button=e.target.closest('.node-info-trigger');
- if(button&&e.pointerType==='mouse'&&!quickInfoPinned)showNodeInfo(button.dataset.infoNode,false);
+ // Narrow layouts use a modal sheet with a backdrop: hovering must never
+ // open it before the user's click/tap can reach the information button.
+ if(button&&e.pointerType==='mouse'&&!quickInfoPinned&&!window.matchMedia('(max-width:779px)').matches)showNodeInfo(button.dataset.infoNode,false);
 });
 $('nodes').addEventListener('pointerout',e=>{
  const button=e.target.closest('.node-info-trigger');

@@ -15,3 +15,7 @@ func TestV09221CardHeaderContracts(t *testing.T){
  for _,v:=range []string{"节点离线 · 最后在线","上次在线：","return cardStart+favButton+infoButton"}{if strings.Contains(appJS,v){t.Errorf("legacy duplicate/floating markup: %s",v)}}
  for _,v:=range []string{"flex-wrap:wrap!important","position:static!important","card-identity-actions button"}{if !strings.Contains(uiV021CSS,v){t.Errorf("missing hotfix CSS %s",v)}}
 }
+
+func TestV09221NarrowInfoClickOnly(t *testing.T){
+ if !strings.Contains(appJS,"!quickInfoPinned&&!window.matchMedia('(max-width:779px)').matches")||!strings.Contains(appJS,"if(narrow&&!quickInfoPinned){hideNodeInfo();return}"){t.Fatal("narrow viewport hover must not intercept click with modal backdrop")}
+}

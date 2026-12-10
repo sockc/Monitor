@@ -93,7 +93,13 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
    for(const theme of ['glass','dark','light']){await page.locator('#theme-select').selectOption(theme);await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);await checkOverflow('layout '+layout+' '+theme);await assertFlat();await assertCardHeader();await page.screenshot({path:path.join(out,label+'-header-'+layout+'-'+theme+'.png'),fullPage:true})}
   }
   const star=page.locator('#nodes [data-node="n-online"] .node-favorite-trigger');const initial=await star.getAttribute('aria-pressed');await star.click();await page.waitForFunction(initial=>document.querySelector('#nodes [data-node="n-online"] .node-favorite-trigger').getAttribute('aria-pressed')!==initial,initial);assert.equal(await page.locator('#view-overview').isVisible(),true);await star.click();await page.waitForFunction(initial=>document.querySelector('#nodes [data-node="n-online"] .node-favorite-trigger').getAttribute('aria-pressed')===initial,initial);
-  await page.locator('#nodes [data-node="n-online"] .node-info-trigger').click();await page.locator('#node-quick-info').waitFor({state:'visible'});assert.equal(await page.locator('#view-overview').isVisible(),true);await page.keyboard.press('Escape');await page.locator('#node-quick-info').waitFor({state:'hidden'});
+  const info=page.locator('#nodes [data-node="n-online"] .node-info-trigger');
+  await info.hover();
+  if(width<780){assert.equal(await page.locator('#node-quick-info').isVisible(),false,'narrow hover must not open modal');assert.equal(await page.locator('#node-info-backdrop').isVisible(),false)}
+  else {await page.locator('#node-quick-info').waitFor({state:'visible'});assert.equal(await page.locator('#node-info-backdrop').isVisible(),false)}
+  await info.click();await page.locator('#node-quick-info').waitFor({state:'visible'});assert.equal(await page.locator('#view-overview').isVisible(),true);
+  if(width<780){await page.locator('#node-info-backdrop').waitFor({state:'visible'});await page.locator('#node-quick-info .node-info-close').click();await page.locator('#node-quick-info').waitFor({state:'hidden'});await info.tap();await page.locator('#node-quick-info').waitFor({state:'visible'})}
+  await page.keyboard.press('Escape');await page.locator('#node-quick-info').waitFor({state:'hidden'});assert.equal(await page.locator('#node-info-backdrop').isVisible(),false);
   assert.equal(await page.locator('#node-group').count(),0);
   assert.equal(await page.locator('#node-search').isVisible(),false);
   assert.equal(await page.locator('[data-view="settings"] + #nav-search-toggle').count(),1);
