@@ -77,6 +77,18 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
    await page.locator('#theme-select').selectOption(theme);
    await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);
    await checkOverflow('overview '+theme);
+   const overviewDensity=await page.locator('#view-overview').evaluate(root=>{
+    const h=root.querySelector('.overview-headline').getBoundingClientRect(),toolbar=root.querySelector('.dashboard-toolbar').getBoundingClientRect(),nodes=root.querySelector('#nodes').getBoundingClientRect();
+    const summary=[...root.querySelectorAll('.summary-strip>div')].map(el=>el.getBoundingClientRect().height);
+    const network=[...root.querySelectorAll('.overview-network-strip>div')].map(el=>el.getBoundingClientRect().height);
+    return {topHeight:nodes.top-h.top,summary,network,toolbar:toolbar.height};
+   });
+   assert.equal(overviewDensity.summary.length,4);assert.equal(overviewDensity.network.length,4);
+   assert.ok(overviewDensity.summary.every(h=>h>0&&h<=(width>=1050?42:60)),label+' summary height '+JSON.stringify(overviewDensity));
+   assert.ok(overviewDensity.network.every(h=>h>0&&h<=52),label+' network height '+JSON.stringify(overviewDensity));
+   if(width>=1050)assert.ok(overviewDensity.topHeight<=140&&overviewDensity.toolbar<=38,label+' overview height '+JSON.stringify(overviewDensity));
+   else assert.ok(overviewDensity.toolbar<=88,label+' toolbar height '+JSON.stringify(overviewDensity));
+
    await page.screenshot({path:path.join(out,label+'-overview-'+theme+'.png'),fullPage:true});
   }
   await click('[data-node-filter="online"]');await count(2);
