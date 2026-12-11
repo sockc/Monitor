@@ -241,4 +241,47 @@ main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary
  #view-settings .storage-section{padding:10px!important}
  #view-detail .detail-metrics>div{padding:8px!important}
 }
+
+/* RC3: quick-info and network detail share theme tokens and compact spacing. */
+#view-overview .node-quick-info{
+ padding:10px 12px!important;border:1px solid var(--m-line)!important;border-radius:12px!important;
+ background:var(--m-surface)!important;color:var(--m-text)!important;
+ max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);overscroll-behavior:contain
+}
+#view-overview .node-quick-info .node-info-heading{align-items:center;gap:8px;padding-bottom:6px;border-bottom-color:var(--m-line)!important}
+#view-overview .node-quick-info .node-info-heading>div{gap:2px}
+#view-overview .node-quick-info .node-info-heading strong,#view-overview .node-quick-info dd{color:var(--m-text)!important}
+#view-overview .node-quick-info .node-info-heading small,#view-overview .node-quick-info dt,#view-overview .node-quick-info .node-info-foot{color:var(--m-muted)!important}
+#view-overview .node-quick-info .node-info-close{width:30px;height:30px;flex:0 0 30px;border:1px solid var(--m-line);background:var(--m-inset)!important;color:var(--m-text)!important}
+#view-overview .node-quick-info .node-info-grid{margin:5px 0 4px}
+#view-overview .node-quick-info .info-line{padding:4px 0;gap:6px;border-bottom-color:var(--m-line)!important}
+#view-overview .node-quick-info dt{flex:0 1 44%;min-width:0;overflow-wrap:anywhere}
+#view-overview .node-quick-info dd{flex:1 1 56%;font-variant-numeric:tabular-nums}
+#view-overview .node-quick-info .node-info-foot{margin:5px 0 0;line-height:1.45}
+#view-detail #detail-network .panel-title{gap:6px 10px;align-items:center;flex-wrap:wrap;min-width:0}
+#view-detail #detail-network .panel-title>div{min-width:0}
+#view-detail #detail-network .panel-title p{color:var(--m-muted)!important;margin:3px 0 0!important;font-size:11px;line-height:1.4}
+#view-detail #detail-network .network-quality-kpis{gap:6px!important;margin:6px 0!important}
+#view-detail #detail-network .network-quality-kpis>div{padding:8px!important;gap:3px!important;min-width:0;border-radius:8px}
+#view-detail #detail-network .network-quality-kpis small{color:var(--m-muted)!important}
+#view-detail #detail-network .network-quality-kpis strong{color:var(--m-text)!important;font-size:clamp(13px,1.5vw,18px)!important;line-height:1.3}
+#view-detail #detail-network #uptime-windows{grid-template-columns:repeat(3,minmax(0,1fr));font-variant-numeric:tabular-nums}
+#view-detail #detail-network .field-hint{margin:5px 0!important;line-height:1.5;font-size:11px}
+#view-detail .boot-stability-panel .boot-stability-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0}
+#view-detail .boot-stability-panel .boot-stability-grid>div{padding:7px 8px;gap:3px;background:var(--m-inset);border-radius:8px}
+#view-detail .boot-stability-panel .boot-stability-grid strong{color:var(--m-text);font-size:15px;line-height:1.3}
+#view-detail .boot-stability-panel .boot-stability-disclosure{margin-top:5px;padding:0;border-top:1px solid var(--m-line)}
+#view-detail .boot-stability-panel .boot-stability-disclosure summary{padding:8px 2px;color:var(--m-text);line-height:1.4}
+#view-detail .boot-stability-panel .boot-stability-disclosure[open] summary{color:var(--m-accent)}
+#view-detail .boot-stability-panel .boot-stability-content h4{margin:7px 0 4px;color:var(--m-text)}
+#view-detail .boot-stability-panel .boot-stability-row{padding:5px 0;gap:4px 8px}
+#view-detail .boot-stability-panel .boot-stability-row>div{gap:2px}
+#view-detail .boot-stability-panel .boot-stability-row>span{color:var(--m-text)}
+@media(max-width:779px){
+ #view-overview .node-quick-info .node-info-close{width:40px;height:40px;flex-basis:40px}
+ #view-overview .node-quick-info .info-line{padding:6px 0}
+ #view-detail .boot-stability-panel .boot-stability-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #view-detail #detail-network #uptime-windows{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ #view-detail .boot-stability-panel .boot-stability-disclosure summary{padding:11px 2px}
+}
 `
