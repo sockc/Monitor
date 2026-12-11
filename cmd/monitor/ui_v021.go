@@ -190,4 +190,55 @@ body>header #nav-search-toggle[aria-expanded=true]{color:var(--m-accent)!importa
  #view-settings .node-edit-row .node-edit-actions button{min-height:40px;margin:0!important}
  #view-settings .node-edit-row input{min-height:38px}
 }
+
+/* RC2: common visual language for management, detail, history and alerts.
+   Scope to existing dashboard controls; never change hidden/disabled states. */
+main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.field-hint,.form-field,.storage-status){color:var(--m-muted)!important}
+main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) .form-field>span:first-child{color:var(--m-text)}
+main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.form-field input:not([type=checkbox]):not([type=radio]),.form-field select,.form-field textarea){
+ background:var(--m-inset)!important;color:var(--m-text)!important;border:1px solid var(--m-line)!important;border-radius:8px!important;box-sizing:border-box;min-width:0
+}
+main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary-btn,.subtle-btn,.danger-btn){
+ border-radius:8px!important;box-shadow:none!important;min-height:34px;line-height:1.35
+}
+main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) .primary-btn{
+ background:color-mix(in srgb,var(--m-accent) 13%,var(--m-surface))!important;color:var(--m-accent)!important;border:1px solid var(--m-accent)!important;font-weight:650
+}
+main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) .subtle-btn{
+ background:var(--m-inset)!important;color:var(--m-text)!important;border:1px solid var(--m-line)!important
+}
+main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) .danger-btn{
+ background:transparent!important;color:var(--m-bad)!important;border:1px solid color-mix(in srgb,var(--m-bad) 55%,var(--m-line))!important
+}
+main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary-btn,.subtle-btn,.danger-btn):not(:disabled):hover{border-color:var(--m-accent)!important}
+main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) .danger-btn:not(:disabled):hover{border-color:var(--m-bad)!important;background:color-mix(in srgb,var(--m-bad) 8%,transparent)!important}
+main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary-btn,.subtle-btn,.danger-btn):disabled{opacity:.55;cursor:not-allowed}
+#view-settings .settings-card,#view-settings .settings-card:has(.node-editor-list),#view-detail .history-panel,#view-statistics .history-panel,#view-alerts .history-panel{padding:12px!important;min-width:0;box-sizing:border-box}
+#view-settings .settings-card-heading{gap:8px;align-items:center;flex-wrap:wrap}
+#view-settings .settings-card-heading h3{line-height:1.35}
+#view-settings .storage-section{padding:12px!important;gap:9px;margin-bottom:9px!important}
+#view-settings .storage-kpi{padding:9px;gap:4px}
+#view-settings .settings-tab{color:var(--m-muted)!important;min-width:0}
+#view-settings .settings-tab.selected{color:var(--m-accent)!important;background:var(--m-inset)!important}
+#view-detail .detail-tab{color:var(--m-muted)!important}
+#view-detail .detail-tab.selected{color:var(--m-accent)!important;background:var(--m-inset)!important}
+#view-detail .detail-metrics>div{padding:10px!important;min-width:0}
+#view-detail .detail-metrics strong{font-variant-numeric:tabular-nums}
+#view-alerts .event-item{padding:9px 10px!important;min-width:0}
+#view-alerts .event-item :is(small,time){color:var(--m-muted)!important;overflow-wrap:anywhere}
+#view-settings .node-edit-row{background:var(--m-inset)!important;border-color:var(--m-line)!important}
+#view-settings .node-edit-row input{background:var(--m-surface)!important;border-color:var(--m-line)!important;color:var(--m-text)!important}
+#view-settings .node-edit-row input::placeholder{color:var(--m-muted);opacity:1}
+#view-settings .edit-node-label small{color:var(--m-muted)!important}
+#view-settings .row-feedback[data-result=success]{color:var(--m-good)!important}
+#view-settings .row-feedback[data-result=error]{color:var(--m-bad)!important}
+#view-settings .storage-status[data-state=ok]{color:var(--m-good)!important}
+#view-settings .storage-status[data-state=warning]{color:var(--m-warn)!important}
+#view-settings .storage-status[data-state=error]{color:var(--m-bad)!important}
+@media(max-width:779px){
+ main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary-btn,.subtle-btn,.danger-btn){min-height:40px}
+ #view-settings .settings-card,#view-settings .settings-card:has(.node-editor-list),#view-detail .history-panel,#view-statistics .history-panel,#view-alerts .history-panel{padding:10px!important}
+ #view-settings .storage-section{padding:10px!important}
+ #view-detail .detail-metrics>div{padding:8px!important}
+}
 `
