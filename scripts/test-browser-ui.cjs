@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');const path=require('node:path');
 const [fixture,out]=process.argv.slice(2);fs.mkdirSync(out,{recursive:true});
 const now=Math.floor(Date.now()/1000),seen=new Date().toISOString();
-const base={country_code:'DE',hostname:'test-host',os:'Linux',arch:'amd64',agent_version:'v0.9.19.3',cpu:23.2,memory:52.1,disk:38.2,rx_speed:420000,tx_speed:120000,rx_bytes:120000000,tx_bytes:30000000,cpu_cores:4,memory_used:2147483648,memory_total:4294967296,disk_used:15000000000,disk_total:50000000000,uptime:123456,online:true,last_seen:seen,group:'云服务器',location:'新加坡',profile:{price_value:20,price_currency:'USD',billing_cycle:'year',port_mbps:1000,has_ipv4:1,has_ipv6:0}};
+const base={country_code:'DE',hostname:'test-host',os:'Linux',arch:'amd64',agent_version:'v0.9.19.3',cpu:23.2,memory:52.1,disk:38.2,rx_speed:420000,tx_speed:120000,rx_bytes:120000000,tx_bytes:30000000,cpu_cores:4,memory_used:2147483648,memory_total:4294967296,disk_used:15000000000,disk_total:50000000000,uptime:123456,boot_time:new Date(Date.now()-123456000).toISOString(),online:true,last_seen:seen,group:'云服务器',location:'新加坡',profile:{price_value:20,price_currency:'USD',billing_cycle:'year',port_mbps:1000,has_ipv4:1,has_ipv6:0}};
 const nodes=[{...base,name:'n-online',display_name:'在线测试节点',favorite:true,sort_order:1,boot_stability:{first_seen:now-86400,last_seen:now,gap_count:3,server_overlap_count:1}},{...base,name:'n-offline',display_name:'离线测试节点',country_code:'US',online:false,last_seen:new Date(Date.now()-600000).toISOString(),sort_order:2},{...base,name:'n-pending',display_name:'等待接入',online:false,last_seen:'0001-01-01T00:00:00Z',sort_order:3},{...base,name:'n-router',display_name:'OpenWrt 路由器 · 很长的服务器名称测试',boot_stability:{first_seen:now-86400,last_seen:now,gap_count:0,server_overlap_count:0},os:'OpenWrt',group:'路由器',temperature_c:49.3,wan_interface:'eth0',sort_order:2.5}];
 const periods=Object.fromEntries(nodes.map(n=>[n.name,{timezone:'UTC',quota_gb:1000,today_rx:2000,today_tx:3000,month_rx:24000000000,month_tx:12000000000,has_samples:true,expires_on:''}]));
 const settings={offline_seconds:60,cpu_threshold:90,memory_threshold:90,disk_threshold:90,duration_seconds:60,webhook:''};
@@ -89,11 +89,24 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
     }return failures
    });assert.deepEqual(failures,[],label+' card header '+failures.join('; '));
   };
+  const assertCardDensity=async()=>{
+   const problems=await page.locator('#nodes').evaluate(grid=>{
+    const failures=[];if(getComputedStyle(grid).alignItems!=='start')failures.push('grid stretches cards');
+    for(const card of grid.querySelectorAll('[data-node]')){
+     const rect=card.getBoundingClientRect(),style=getComputedStyle(card);
+     if(style.justifyContent!=='flex-start'||parseFloat(style.minHeight)!==0)failures.push(card.dataset.node+' reserved height');
+     const sections=[...card.children].map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0).sort((a,b)=>a.top-b.top);
+     for(let i=1;i<sections.length;i++)if(sections[i].top-sections[i-1].bottom>16)failures.push(card.dataset.node+' excess section gap '+(sections[i].top-sections[i-1].bottom));
+     if(sections.length&&rect.bottom-sections.at(-1).bottom>18)failures.push(card.dataset.node+' excess bottom space');
+     const meta=card.querySelector('.card-network-meta');if(meta&&!meta.children.length)failures.push(card.dataset.node+' empty network wrapper');
+    }return failures
+   });assert.deepEqual(problems,[],label+' card density '+problems.join('; '));
+  };
   for(const layout of ['cards','compact','list']){
    if(label==='desktop')await click('[data-layout="'+layout+'"].layout-button');
    else await page.locator('#mobile-layout-select').selectOption(layout);
    await page.waitForFunction(l=>document.getElementById('nodes').dataset.layout===l,layout);
-   for(const theme of ['glass','dark','light']){await page.locator('#theme-select').selectOption(theme);await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);await checkOverflow('layout '+layout+' '+theme);await assertFlat();await assertCardHeader();await page.screenshot({path:path.join(out,label+'-header-'+layout+'-'+theme+'.png'),fullPage:true})}
+   for(const theme of ['glass','dark','light']){await page.locator('#theme-select').selectOption(theme);await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);await checkOverflow('layout '+layout+' '+theme);await assertFlat();await assertCardHeader();await assertCardDensity();await page.screenshot({path:path.join(out,label+'-header-'+layout+'-'+theme+'.png'),fullPage:true})}
   }
   // The optional field is off by default. Use the real appearance editor.
   assert.equal(await page.locator('#nodes .boot-card-line').count(),0);
@@ -109,7 +122,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
    assert.match(await page.locator('#nodes [data-node="n-online"] .boot-card-line').innerText(),/3 次.*Server相关 1 次/);
    assert.match(await page.locator('#nodes [data-node="n-pending"] .boot-card-line').innerText(),/暂无统计/);
    assert.match(await page.locator('#nodes [data-node="n-router"] .boot-card-line').innerText(),/0 次/);
-   await checkOverflow('boot field '+layout);await assertCardHeader();
+   await checkOverflow('boot field '+layout);await assertCardHeader();await assertCardDensity();
   }
   assert.equal(requests.filter(r=>r.includes('/api/v1/boot-cycles')||r.includes('/api/v1/boot-stability')||r.includes('/api/v1/agent-stability')).length,0,'homepage must not fan out boot requests');
   const star=page.locator('#nodes [data-node="n-online"] .node-favorite-trigger');const initial=await star.getAttribute('aria-pressed');await star.click();await page.waitForFunction(initial=>document.querySelector('#nodes [data-node="n-online"] .node-favorite-trigger').getAttribute('aria-pressed')!==initial,initial);assert.equal(await page.locator('#view-overview').isVisible(),true);await star.click();await page.waitForFunction(initial=>document.querySelector('#nodes [data-node="n-online"] .node-favorite-trigger').getAttribute('aria-pressed')===initial,initial);
@@ -171,6 +184,29 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await checkOverflow('statistics');await page.screenshot({path:path.join(out,label+'-statistics.png'),fullPage:true});
   await click('[data-view="alerts"]');await page.locator('.event-item').first().waitFor();await checkOverflow('alerts');
   await click('[data-view="settings"]');await click('[data-settings-tab="nodes"]');await page.locator('#node-cost-summary .storage-kpi').first().waitFor();assert.equal(await page.locator('.row-group').count(),0);assert.match(await page.locator('#node-cost-summary').innerText(),/80.00 USD/);await checkOverflow('node management');
+  for(const theme of ['glass','dark','light']){
+   await page.locator('#theme-select').selectOption(theme);await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);
+   assert.equal(await page.locator('#node-editor-list .node-maintenance,#node-editor-list .node-edit-toggle').count(),0);
+   const failures=await page.locator('#node-editor-list .node-edit-row').evaluateAll(rows=>rows.flatMap(row=>{
+    const problems=[],bounds=row.getBoundingClientRect(),buttons=[...row.querySelectorAll('.node-edit-actions button')];
+    if(buttons.map(b=>b.dataset.nodeAction).join(',')!=='save,advanced,rebind,delete')problems.push('missing direct actions');
+    const rects=buttons.map(b=>b.getBoundingClientRect());
+    rects.forEach((r,i)=>{if(r.height<(innerWidth<780?39:33)||r.left<bounds.left-1||r.right>bounds.right+1||r.width<=0)problems.push('clipped or hidden action '+i);
+     for(let j=i+1;j<rects.length;j++){const q=rects[j];if(Math.min(r.right,q.right)-Math.max(r.left,q.left)>1&&Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top)>1)problems.push('overlapping actions')}});
+    const sort=row.querySelector('.row-sort').getBoundingClientRect();if(sort.width<35||sort.width>80||!sort.height)problems.push('sort width '+sort.width);
+    for(const field of row.querySelectorAll('input'))if(!field.getBoundingClientRect().height)problems.push('hidden input');
+    return problems.map(p=>row.dataset.editNode+' '+p)
+   }));assert.deepEqual(failures,[],label+' node editor '+theme+' '+failures.join('; '));
+   await checkOverflow('node editor '+theme);
+   await page.screenshot({path:path.join(out,label+'-node-editor-'+theme+'.png'),fullPage:true});
+  }
+  const direct=page.locator('#node-editor-list [data-edit-node="n-online"]');
+  await direct.locator('[data-node-action="advanced"]').click();assert.equal(await page.locator('#metadata-advanced').isVisible(),true);await click('#metadata-advanced-close');
+  const beforeMaintenance=requests.filter(r=>/node-rebind|node-manage/.test(r)).length;
+  page.once('dialog',d=>d.dismiss());await direct.locator('[data-node-action="rebind"]').click();
+  page.once('dialog',d=>d.dismiss());await direct.locator('[data-node-action="delete"]').click();
+  assert.equal(requests.filter(r=>/node-rebind|node-manage/.test(r)).length,beforeMaintenance,'cancelled maintenance must not mutate');
+
   await click('[data-settings-tab="limits"]');await page.locator('#limit-name').selectOption('n-online');assert.equal(await page.locator('#limit-reset-day').inputValue(),'1');await page.locator('#limit-reset-day').fill('15');await click('#node-limits-form button[type="submit"]');await page.waitForFunction(()=>document.getElementById('limit-status').textContent==='已保存');assert.equal(limits['n-online'].reset_day,15);await page.waitForFunction(()=>document.getElementById('limit-reset-day').value==='15');await checkOverflow('billing cycle');
   await click('[data-view="overview"]');await page.waitForFunction(()=>document.getElementById('overview-month').textContent==='144 GB');await page.locator('#nodes [data-node="n-online"] .identity-text').click();await page.waitForFunction(()=>document.getElementById('detail-network-info').textContent.includes('本期套餐流量'));assert.match(await page.locator('#detail-network-info').innerText(),/每月 15 日/);await checkOverflow('cycle detail');
   await click('[data-view="settings"]');await click('[data-settings-tab="management"]');await page.waitForFunction(()=>!document.getElementById('management-save').disabled);await page.locator('#management-node').selectOption('n-router');await page.locator('#management-override').check();await page.locator('#management-cpu').fill('75');await page.locator('#management-save').click();await page.waitForFunction(()=>document.getElementById('management-status').textContent.includes('已保存'));assert.equal(management.policies['n-router'].cpu_threshold,75);
