@@ -16,7 +16,7 @@ fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in x86_64) ARCH=amd64;; aarch64|arm64) ARCH=arm64;; *) echo "Unsupported CPU $ARCH" >&2;exit 1;;esac
-VERSION="${MONITOR_VERSION:-v0.9.22.1}"
+VERSION="${MONITOR_VERSION:-v0.9.23}"
 BASE="https://github.com/sockc/Monitor/releases/download/$VERSION"
 
 # Validate prerequisites and agent credentials BEFORE installing any binary.
@@ -99,7 +99,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-$( [[ "$MODE" == server ]] && echo StateDirectory=monitor || true )
+$( if [[ "$MODE" == server ]];then echo StateDirectory=monitor;else printf 'StateDirectory=monitor-agent\nStateDirectoryMode=0700\n';fi )
 
 [Install]
 WantedBy=multi-user.target

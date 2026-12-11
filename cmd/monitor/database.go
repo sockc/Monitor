@@ -64,6 +64,13 @@ func openDB(path string)(*sql.DB,error){
  "CREATE TABLE IF NOT EXISTS traffic_baseline(name TEXT PRIMARY KEY,ts INTEGER NOT NULL,payload TEXT NOT NULL)",
  "CREATE TABLE IF NOT EXISTS heartbeat_minutes(name TEXT NOT NULL,ts INTEGER NOT NULL,PRIMARY KEY(name,ts))",
  "CREATE INDEX IF NOT EXISTS idx_heartbeat_minutes_ts ON heartbeat_minutes(ts)",
+ "CREATE TABLE IF NOT EXISTS boot_cycles(name TEXT NOT NULL,id INTEGER NOT NULL,boot_estimate INTEGER NOT NULL,first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,last_uptime INTEGER NOT NULL,ended_at INTEGER NOT NULL DEFAULT 0,close_reason TEXT NOT NULL DEFAULT '',gap_count INTEGER NOT NULL DEFAULT 0,gap_seconds INTEGER NOT NULL DEFAULT 0,longest_gap INTEGER NOT NULL DEFAULT 0,boot_id TEXT NOT NULL DEFAULT '',server_overlap_count INTEGER NOT NULL DEFAULT 0,server_overlap_seconds INTEGER NOT NULL DEFAULT 0,report_interval_seconds INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(name,id))",
+ "CREATE UNIQUE INDEX IF NOT EXISTS boot_cycle_active ON boot_cycles(name) WHERE close_reason=''",
+ "CREATE TABLE IF NOT EXISTS server_observation_state(id INTEGER PRIMARY KEY CHECK(id=1),first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,stopped INTEGER NOT NULL DEFAULT 0)",
+ "CREATE TABLE IF NOT EXISTS server_observation_gaps(start INTEGER PRIMARY KEY,end INTEGER NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('server_stopped','server_restart_unobserved','server_observation_gap')))",
+ "CREATE TABLE IF NOT EXISTS boot_gaps(name TEXT NOT NULL,cycle_id INTEGER NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL,cause TEXT NOT NULL DEFAULT 'unknown',PRIMARY KEY(name,cycle_id,start))",
+ "CREATE TABLE IF NOT EXISTS agent_stability_events(name TEXT NOT NULL,id TEXT NOT NULL,credential_hash TEXT NOT NULL,boot_id TEXT NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL,start_uptime INTEGER NOT NULL,end_uptime INTEGER NOT NULL,kind TEXT NOT NULL,interrupted INTEGER NOT NULL,received INTEGER NOT NULL,PRIMARY KEY(name,id))",
+ "CREATE INDEX IF NOT EXISTS agent_stability_recent ON agent_stability_events(name,end DESC,id)",
  "CREATE TABLE IF NOT EXISTS resource_history(name TEXT NOT NULL,span INTEGER NOT NULL,ts INTEGER NOT NULL,expires INTEGER NOT NULL,n INTEGER NOT NULL,cpu_sum REAL NOT NULL,mem_sum REAL NOT NULL,disk_sum REAL NOT NULL,cpu_min REAL NOT NULL,cpu_max REAL NOT NULL,mem_min REAL NOT NULL,mem_max REAL NOT NULL,disk_min REAL NOT NULL,disk_max REAL NOT NULL,PRIMARY KEY(name,span,ts,expires))",
  "CREATE INDEX IF NOT EXISTS idx_resource_history_span_ts ON resource_history(span,ts)",
  "CREATE INDEX IF NOT EXISTS idx_resource_history_expires ON resource_history(expires)",
@@ -124,6 +131,15 @@ func openDB(path string)(*sql.DB,error){
  for limitRows.Next(){var cid,notnull,pk int;var name,typ string;var def sql.NullString;if eLimit=limitRows.Scan(&cid,&name,&typ,&notnull,&def,&pk);eLimit!=nil{limitRows.Close();db.Close();return nil,eLimit};if name=="reset_day"{hasResetDay=true}}
  if eLimit=limitRows.Err();eLimit!=nil{limitRows.Close();db.Close();return nil,eLimit};limitRows.Close()
  if !hasResetDay{if _,eLimit=db.Exec("ALTER TABLE node_limits ADD COLUMN reset_day INTEGER NOT NULL DEFAULT 1 CHECK(reset_day BETWEEN 1 AND 31)");eLimit!=nil{db.Close();return nil,fmt.Errorf("traffic cycle migration: %w",eLimit)}}
+ // Phase-two candidate databases may already have the boot table.
+ var bootIDColumn int
+ if err=db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('boot_cycles') WHERE name='boot_id'").Scan(&bootIDColumn);err!=nil{db.Close();return nil,err}
+ if bootIDColumn==0{if _,err=db.Exec("ALTER TABLE boot_cycles ADD COLUMN boot_id TEXT NOT NULL DEFAULT ''");err!=nil{db.Close();return nil,fmt.Errorf("boot ID migration: %w",err)}}
+ for _,column:=range []string{"server_overlap_count","server_overlap_seconds","report_interval_seconds"}{
+  var exists int
+  if err=db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('boot_cycles') WHERE name=?",column).Scan(&exists);err!=nil{db.Close();return nil,err}
+  if exists==0{if _,err=db.Exec("ALTER TABLE boot_cycles ADD COLUMN "+column+" INTEGER NOT NULL DEFAULT 0");err!=nil{db.Close();return nil,fmt.Errorf("server overlap migration: %w",err)}}
+ }
  return db,nil
 }
 type tokenReader interface{QueryRowContext(context.Context,string,...any)*sql.Row}
@@ -208,6 +224,7 @@ func revokeNode(ctx context.Context,db *sql.DB,name string)error{
  if _,err=tx.ExecContext(ctx,"DELETE FROM alert_events WHERE node=?",name);err!=nil{return err}
  now:=time.Now()
  if err=cancelNodeOperations(ctx,tx,name,now);err!=nil{return err}
+ if err=closeBootCycleTx(ctx,tx,name,"identity_revoked");err!=nil{return err}
  if err=appendManagementAuditTx(ctx,tx,name,"node_revoked",now);err!=nil{return err}
  return tx.Commit()
 }
@@ -218,6 +235,9 @@ func removeNode(ctx context.Context,db *sql.DB,name string)error{
  if _,err=tx.ExecContext(ctx,"DELETE FROM node_storage_policy WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM resource_history WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM heartbeat_minutes WHERE name=?",name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM boot_gaps WHERE name=?",name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM boot_cycles WHERE name=?",name);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM agent_stability_events WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM traffic_baseline WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM legacy_history_traffic WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM legacy_history_baseline WHERE name=?",name);err!=nil{return err}
@@ -249,6 +269,10 @@ func renameNode(ctx context.Context,db *sql.DB,old,new string)error{
  if _,err=tx.ExecContext(ctx,"UPDATE node_storage_policy SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE resource_history SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE heartbeat_minutes SET name=? WHERE name=?",new,old);err!=nil{return err}
+ if err=closeBootCycleTx(ctx,tx,old,"identity_renamed");err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE boot_gaps SET name=? WHERE name=?",new,old);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE boot_cycles SET name=? WHERE name=?",new,old);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE agent_stability_events SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE traffic_baseline SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE legacy_history_traffic SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE legacy_history_baseline SET name=? WHERE name=?",new,old);err!=nil{return err}
@@ -354,6 +378,7 @@ func ingestWithPolicy(ctx context.Context,db *sql.DB,s Sample,token,legacy strin
  if e!=nil&&e!=sql.ErrNoRows{return true,false,e}
  if e==nil&&latest.Valid&&s.Timestamp.Unix()<=latest.Int64{return true,false,nil}
  if e=recordTrafficIncrementTx(ctx,tx,s);e!=nil{return true,false,e}
+ if e=observeBootCycleTx(ctx,tx,s);e!=nil{return true,false,e}
  // History carries only the counters needed for legacy traffic queries.
  // Full system metadata is held once per node, not repeated in each row.
  compact,e:=json.Marshal(struct{Uptime uint64 `json:"uptime"`;RX uint64 `json:"rx_bytes"`;TX uint64 `json:"tx_bytes"`;WAN string `json:"wan_interface,omitempty"`;WAN6 string `json:"wan6_interface,omitempty"`}{s.Uptime,s.RxBytes,s.TxBytes,s.WANInterface,s.WAN6Interface});if e!=nil{return true,false,e}

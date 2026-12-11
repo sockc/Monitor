@@ -32,6 +32,48 @@ grep -Fq 'if ! systemctl restart "monitor-$MODE.service"; then HEALTH_OK=false; 
 grep -Fq 'previous binary restored but service restart failed' scripts/upgrade.sh
 grep -Fq 'RESTART_AGENT=true' scripts/upgrade.sh
 grep -Fq 'ROLLBACK_OK=false' scripts/upgrade.sh
-grep -Fq 'VERSION="${MONITOR_VERSION:-v0.9.22.1}"' scripts/openwrt-agentctl
+grep -Fq 'VERSION="${MONITOR_VERSION:-v0.9.23}"' scripts/openwrt-agentctl
 grep -Fq 'START_OK=false' scripts/openwrt-agentctl
 echo "monitorctl command and installation smoke checks passed"
+
+# Exercise status with a non-privileged reader: unit content is inaccessible,
+# but systemd exposes LoadState/ActiveState over its normal query API.
+TMP_TEST="$(mktemp -d)";trap 'rm -rf "$TMP_TEST"' EXIT
+cat > "$TMP_TEST/systemctl" <<'EOF'
+#!/usr/bin/env bash
+case "$1:$2" in
+ show:monitor-server.service) echo loaded;;
+ show:monitor-agent.service) echo not-found;;
+ is-active:monitor-server.service) echo active;;
+ *) exit 1;;
+esac
+EOF
+chmod +x "$TMP_TEST/systemctl"
+status="$(PATH="$TMP_TEST:$PATH" bash scripts/monitorctl status)"
+[[ "$status" == *"server   active"* && "$status" == *"agent    未安装"* ]]
+# Run the isolated provisioning function with mocked systemctl, never touch /etc.
+source <(sed -n '/^# BEGIN STABILITY PROVISION$/,/^# END STABILITY PROVISION$/p' scripts/upgrade.sh)
+systemctl(){
+ if [[ "$1" == daemon-reload ]];then [[ "${FAIL_RELOAD:-0}" == 0 ]];return;fi
+ case "$4" in
+  FragmentPath) echo /etc/systemd/system/monitor-agent.service;;
+  User) echo "${MOCK_USER:-monitor-agent}";;
+  StateDirectory) echo "${MOCK_STATE:-}";;
+  *) return 1;;
+ esac
+}
+STATE_DROPIN_CREATED=false
+provision_agent_state "$TMP_TEST/drop/90-monitor-stability.conf" "$TMP_TEST/absent"
+[[ "$STATE_DROPIN_CREATED" == true ]]
+grep -Fxq "StateDirectory=monitor-agent" "$TMP_TEST/drop/90-monitor-stability.conf"
+grep -Fxq "StateDirectoryMode=0700" "$TMP_TEST/drop/90-monitor-stability.conf"
+STATE_DROPIN_CREATED=false
+provision_agent_state "$TMP_TEST/drop/90-monitor-stability.conf" "$TMP_TEST/absent"
+[[ "$STATE_DROPIN_CREATED" == false ]]
+MOCK_USER=custom provision_agent_state "$TMP_TEST/custom/90-monitor-stability.conf" "$TMP_TEST/absent"
+[[ ! -e "$TMP_TEST/custom" ]]
+MOCK_STATE=custom-state provision_agent_state "$TMP_TEST/existing/90-monitor-stability.conf" "$TMP_TEST/absent"
+[[ ! -e "$TMP_TEST/existing" ]]
+if FAIL_RELOAD=1 provision_agent_state "$TMP_TEST/fail/90-monitor-stability.conf" "$TMP_TEST/absent";then echo "reload failure accepted";exit 1;fi
+[[ ! -e "$TMP_TEST/fail/90-monitor-stability.conf" && "$STATE_DROPIN_CREATED" == false ]]
+echo "monitorctl status and Agent state migration checks passed"

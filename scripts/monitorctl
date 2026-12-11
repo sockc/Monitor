@@ -5,7 +5,7 @@ set -euo pipefail
 
 SELF="/usr/local/bin/monitorctl"
 RAW="https://raw.githubusercontent.com/sockc/Monitor/main/scripts"
-VERSION="${MONITOR_VERSION:-v0.9.22.1}"
+VERSION="${MONITOR_VERSION:-v0.9.23}"
 
 note(){ printf '%s\n' "$*"; }
 fail(){ printf '错误：%s\n' "$*" >&2;exit 1; }
@@ -103,15 +103,19 @@ upgrade_role(){
 status_role(){
  local role="${1:-}"
  available systemctl
- local r state
+ local r state load
  for r in server agent;do
   [[ -z "$role" || "$role" == "$r" ]] || continue
-  if installed "$r";then
-   state="$(systemctl is-active "monitor-$r.service" 2>/dev/null || true)"
-   printf '%-8s %s\n' "$r" "${state:-unknown}"
+  if load="$(systemctl show "monitor-$r.service" -p LoadState --value 2>/dev/null)" && [[ -n "$load" ]];then
+   case "$load" in
+    not-found) state="未安装";;
+    loaded) state="$(systemctl is-active "monitor-$r.service" 2>/dev/null || true)";state="${state:-状态未知}";;
+    *) state="加载状态：$load";;
+   esac
   else
-   printf '%-8s %s\n' "$r" "未安装"
+   state="状态未知（无法查询 systemd）"
   fi
+  printf '%-8s %s\n' "$r" "$state"
  done
 }
 logs_role(){

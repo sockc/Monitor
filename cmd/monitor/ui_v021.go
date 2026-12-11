@@ -111,4 +111,18 @@ body>header #nav-search-toggle[aria-expanded=true]{color:var(--m-accent)!importa
 @media(max-width:779px){
  #view-overview .server-grid .dashboard-node.glass-node .card-identity-actions button{flex-basis:28px!important;width:28px!important;min-width:28px!important;max-width:28px!important;height:28px!important;min-height:28px!important}
 }
+/* Boot statistics: independent optional field, never alters status controls. */
+#view-overview .glass-node .boot-card-line{display:flex;justify-content:space-between;align-items:baseline;gap:4px 8px;flex-wrap:wrap;min-width:0;font-size:11px;color:var(--m-muted);text-align:left}
+#view-overview .glass-node .boot-card-line strong{font-size:11px;color:var(--m-ink,var(--node-ink));font-weight:650;min-width:0;overflow-wrap:anywhere}
+.boot-stability-panel,.boot-stability-content{min-width:0;overflow-wrap:anywhere}
+.boot-stability-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px;margin:8px 0}
+.boot-stability-grid>div{display:grid;align-content:start;gap:4px;min-width:0;padding:10px;border:1px solid var(--m-line);border-radius:9px}
+.boot-stability-grid small,.boot-stability-row small{color:var(--m-muted);font-size:11px}
+.boot-stability-grid strong{font-size:16px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.boot-stability-disclosure{margin-top:10px;padding:9px 0;border-top:1px solid var(--m-line);min-width:0}
+.boot-stability-disclosure summary{cursor:pointer;font-weight:650;font-size:13px;overflow-wrap:anywhere}
+.boot-stability-content h4{font-size:13px;margin:12px 0 6px}
+.boot-stability-row{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid var(--m-line);min-width:0}
+.boot-stability-row>div{display:grid;gap:3px;flex:1 1 160px;min-width:0}
+.boot-stability-row>span{font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}
 `

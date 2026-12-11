@@ -51,6 +51,8 @@ func rotateNodeCredential(ctx context.Context,db *sql.DB,name string)(string,err
  if e!=nil{return "",e}
  now:=time.Now()
  if e=cancelNodeOperations(ctx,tx,name,now);e!=nil{return "",e}
+ // A rebind can attach a different machine to the same node identity.
+ if e=closeBootCycleTx(ctx,tx,name,"credential_rebound");e!=nil{return "",e}
  if e=appendManagementAuditTx(ctx,tx,name,"node_credential_rotated",now);e!=nil{return "",e}
  if e=tx.Commit();e!=nil{return "",e}
  return secret,nil
