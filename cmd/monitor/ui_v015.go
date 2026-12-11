@@ -7,7 +7,6 @@ const uiV015CSS=`
 #view-settings .row-feedback[data-result=success]{color:#21ae7c!important;font-weight:650}
 #view-settings .row-feedback[data-result=error]{color:#ee6679!important;font-weight:650}
 #view-settings .node-edit-row[data-dirty=true]{outline:1px solid #d8a74d82;outline-offset:0}
-#view-settings .node-edit-row[data-dirty=true] .node-edit-toggle::after{content:" · 未保存";color:#d7a44d;font-size:10px}
 #view-settings .node-edit-row button:disabled{opacity:.54;cursor:wait}
 #view-settings .node-edit-actions button{min-height:34px}
 #view-settings .node-edit-row .node-edit-mobile-label{line-height:1.25}

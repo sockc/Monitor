@@ -178,9 +178,6 @@ body>header #nav-search-toggle[aria-expanded=true]{color:var(--m-accent)!importa
 }
 @media(max-width:779px){
  #view-overview .server-grid .dashboard-node.glass-node .card-identity-actions button{flex-basis:32px!important;width:32px!important;min-width:32px!important;max-width:32px!important;height:32px!important;min-height:32px!important}
- #view-settings .node-edit-row:not(.editing)>label{display:block!important}
- #view-settings .node-edit-row:not(.editing)>.node-edit-actions{display:grid!important}
- #view-settings .node-edit-row:not(.editing)>.row-feedback:not(:empty){display:block!important}
  #view-settings .node-edit-row{grid-template-columns:minmax(0,1fr) 72px!important}
  #view-settings .node-edit-row .edit-node-identity{grid-column:1/-1!important}
  #view-settings .node-edit-row label:has(.row-display){grid-column:1/-1!important}
