@@ -87,7 +87,7 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           mkdir -p dist
-          go build -trimpath -ldflags="-s -w -X main.version=v0.9.24" -o dist/monitor-openwrt-linux-arm64 ./cmd/monitor-openwrt-agent
+          go build -trimpath -ldflags="-s -w -X main.version=v0.9.25" -o dist/monitor-openwrt-linux-arm64 ./cmd/monitor-openwrt-agent
           file dist/monitor-openwrt-linux-arm64
           ls -lh dist/monitor-openwrt-linux-arm64
           test "$(wc -c < dist/monitor-openwrt-linux-arm64)" -le 6291456
@@ -201,14 +201,14 @@ jobs:
           pattern: monitor-*
           path: dist
           merge-multiple: true
-      - name: Publish V0.9.24
+      - name: Publish V0.9.25
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum monitor-linux-* monitor-openwrt-linux-arm64 monitor-openwrt-agentctl install-openwrt.sh monitor-windows-amd64.exe monitor-agent-upgrade-worker.tar.gz > SHA256SUMS)
           HEAD_SHA="$(gh api repos/${{ github.repository }}/git/ref/heads/main --jq .object.sha)"
           if [ "$HEAD_SHA" != "${{ github.sha }}" ]; then echo "Skipping outdated run"; exit 0; fi
-          if gh release view v0.9.24 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          if gh release view v0.9.25 --repo "${{ github.repository }}" >/dev/null 2>&1; then
             echo "Release already exists; refusing to replace published binaries"; exit 1
           fi
-          gh release create v0.9.24 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/monitor-agent-upgrade-worker.tar.gz dist/SHA256SUMS --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Monitor V0.9.24" --notes "V0.9.24: compact content-driven dashboard cards, direct node management actions, responsive desktop and mobile layouts, three-theme consistency, refined quick-info and network stability panels. Existing monitoring, storage, alerts, protocol and permissions retained."
+          gh release create v0.9.25 dist/monitor-linux-* dist/monitor-openwrt-linux-arm64 dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/monitor-agent-upgrade-worker.tar.gz dist/SHA256SUMS --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Monitor V0.9.25" --notes "V0.9.25: compact overview headline, node summaries, network totals and server list toolbar; responsive height checks across desktop and mobile themes. Existing card fields, filters, monitoring, storage, alerts, protocol and permissions retained."

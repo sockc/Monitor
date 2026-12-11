@@ -2,7 +2,7 @@
 set -euo pipefail
 [[ "${EUID}" -eq 0 ]] || { echo "root required";exit 1; }
 MODE="${1:-}";[[ "$MODE" == server || "$MODE" == agent ]] || { echo "Usage: sudo bash upgrade.sh server|agent";exit 1; }
-VERSION="${MONITOR_VERSION:-v0.9.24}"
+VERSION="${MONITOR_VERSION:-v0.9.25}"
 ARCH="$(uname -m)";case "$ARCH" in x86_64)ARCH=amd64;;aarch64|arm64)ARCH=arm64;;*)exit 1;;esac
 ROOT="https://github.com/sockc/Monitor/releases/download/$VERSION"
 command -v flock >/dev/null || { echo "flock required" >&2;exit 1; }
@@ -75,7 +75,7 @@ if [[ "$MODE" == server ]];then
  fi
 fi
 echo "[3/5] Installing verified binary"
-if [[ "$VERSION" == v0.9.23 || "$VERSION" == v0.9.24 ]] && systemctl is-active --quiet monitor-agent.service;then
+if [[ "$VERSION" == v0.9.23 || "$VERSION" == v0.9.24 || "$VERSION" == v0.9.25 ]] && systemctl is-active --quiet monitor-agent.service;then
  provision_agent_state "$STATE_DROPIN" /var/lib/monitor-agent || { echo "Agent state provisioning failed; binary unchanged" >&2;exit 1; }
 fi
 cp -p /usr/local/bin/monitor "$T/previous"
