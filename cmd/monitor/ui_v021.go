@@ -125,4 +125,69 @@ body>header #nav-search-toggle[aria-expanded=true]{color:var(--m-accent)!importa
 .boot-stability-row{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid var(--m-line);min-width:0}
 .boot-stability-row>div{display:grid;gap:3px;flex:1 1 160px;min-width:0}
 .boot-stability-row>span{font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}
+
+/* V0.9.24 content-driven card density and direct node editor. */
+#view-overview .server-grid{align-items:start!important;gap:9px!important}
+#view-overview .server-grid .dashboard-node.glass-node{align-self:start!important;height:auto!important;min-height:0!important;justify-content:flex-start!important;box-sizing:border-box}
+#view-overview .server-grid[data-layout=cards] .dashboard-node.glass-node{padding:10px!important;gap:5px!important}
+#view-overview .server-grid[data-layout=compact] .dashboard-node.glass-node{padding:9px!important;gap:4px!important}
+#view-overview .server-grid[data-layout=list] .dashboard-node.glass-node{padding:8px 10px!important;gap:4px!important}
+#view-overview .server-grid .dashboard-node.glass-node .card-identity{min-height:0!important;margin:0!important;gap:4px 6px!important}
+#view-overview .glass-node .card-identity-main .identity-text{gap:2px}
+#view-overview .glass-node .metric-five{margin:0!important;gap:7px!important}
+#view-overview .server-grid[data-layout=compact] .glass-node .metric-five{gap:5px!important}
+#view-overview .glass-node .home-resource{gap:2px}
+#view-overview .glass-node .five-metric{gap:3px!important}
+#view-overview .home-sparkline{height:12px}
+#view-overview .home-trend-empty{min-height:0;line-height:12px}
+#view-overview .glass-node .home-speed{gap:5px}
+#view-overview .glass-node .home-speed>div{padding:4px 6px;min-height:0;box-sizing:border-box}
+#view-overview .glass-node .card-cumulative{min-height:0!important;padding:4px 6px!important;margin:0!important;gap:4px!important}
+#view-overview .glass-node .card-cumulative>span{flex-wrap:wrap;justify-content:flex-start;gap:2px 4px;white-space:normal}
+#view-overview .glass-node .card-cumulative b{overflow-wrap:anywhere}
+#view-overview .glass-node .card-network-meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-width:0}
+#view-overview .glass-node .capability-tags{justify-content:flex-start;min-height:0!important;margin:0!important;gap:3px;flex:0 1 auto}
+#view-overview .glass-node .plan-tag{padding:3px 5px;line-height:1.25}
+#view-overview .glass-node .card-network-meta .compact-month{flex:1 1 130px;border-top:0;padding:0!important;gap:5px}
+#view-overview .glass-node .card-network-meta .card-quota{flex:1 1 100%;min-width:0}
+#view-overview .glass-node .card-quota{gap:3px;margin:0!important}
+#view-overview .glass-node .compact-month{padding-top:4px!important;gap:5px;min-width:0;flex-wrap:wrap}
+#view-overview .glass-node .compact-quota{margin:0!important}
+#view-overview .glass-node .quota-figures{padding-top:3px}
+#view-overview .glass-node .card-plan{min-height:0!important;margin:0!important;gap:3px 6px}
+#view-overview .glass-node .node-boot-line{margin:0!important;padding-top:4px!important;gap:2px 6px;line-height:1.35}
+#view-overview .glass-node .node-boot-line,#view-overview .glass-node .node-boot-line time{font-size:11px}
+#view-overview .glass-node .boot-card-line{gap:2px 6px}
+#view-overview .glass-node .router-meta{margin:0!important}
+#view-overview .server-grid .dashboard-node.glass-node .card-alerts{justify-content:flex-start;margin:0!important;gap:3px}
+#view-overview .glass-node .node-list-summary{padding-left:0;white-space:normal;overflow-wrap:anywhere}
+#view-settings .node-editor-head,#view-settings .node-edit-row{grid-template-columns:minmax(120px,1fr) minmax(110px,1fr) minmax(100px,1fr) 72px minmax(250px,1.45fr)!important}
+#view-settings .node-edit-row{gap:7px!important;padding:8px!important;align-items:center!important}
+#view-settings .node-edit-row input{padding:6px 8px!important;min-height:34px}
+#view-settings .node-edit-row .node-edit-actions{display:flex!important;justify-content:flex-start;gap:5px!important;align-items:center;flex-wrap:wrap}
+#view-settings .node-edit-row .node-edit-actions button{font-size:12px;min-height:34px;padding:6px 9px;white-space:nowrap}
+#view-settings .node-edit-row .node-edit-actions .danger-btn{margin-left:auto}
+#view-settings .node-edit-row[data-dirty=true] [data-node-action=save]::after{content:" · 未保存";font-size:10px}
+#view-settings .node-edit-row .node-edit-mobile-label{color:var(--m-muted)}
+#view-settings .node-edit-row .row-feedback:empty{display:none!important}
+@media(max-width:1380px){
+ #view-settings .node-edit-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 72px!important}
+ #view-settings .node-edit-row .edit-node-identity,#view-settings .node-edit-row .node-edit-actions,#view-settings .node-edit-row .row-feedback{grid-column:1/-1!important}
+ #view-settings .node-edit-row .node-edit-mobile-label{display:block}
+ #view-settings .node-edit-row .node-edit-actions .danger-btn{margin-left:0}
+}
+@media(max-width:779px){
+ #view-overview .server-grid .dashboard-node.glass-node .card-identity-actions button{flex-basis:32px!important;width:32px!important;min-width:32px!important;max-width:32px!important;height:32px!important;min-height:32px!important}
+ #view-settings .node-edit-row:not(.editing)>label{display:block!important}
+ #view-settings .node-edit-row:not(.editing)>.node-edit-actions{display:grid!important}
+ #view-settings .node-edit-row:not(.editing)>.row-feedback:not(:empty){display:block!important}
+ #view-settings .node-edit-row{grid-template-columns:minmax(0,1fr) 72px!important}
+ #view-settings .node-edit-row .edit-node-identity{grid-column:1/-1!important}
+ #view-settings .node-edit-row label:has(.row-display){grid-column:1/-1!important}
+ #view-settings .node-edit-row label:has(.row-location){grid-column:1!important}
+ #view-settings .node-edit-row label:has(.row-sort){grid-column:2!important}
+ #view-settings .node-edit-row .node-edit-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px!important}
+ #view-settings .node-edit-row .node-edit-actions button{min-height:40px;margin:0!important}
+ #view-settings .node-edit-row input{min-height:38px}
+}
 `
