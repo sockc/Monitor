@@ -166,8 +166,8 @@ function renderNodeEditorRows(nodes,force=false){
    '<label><span class="node-edit-mobile-label">首页名称</span><input class="row-display" maxlength="60" placeholder="首页显示名称" aria-label="'+id+' 的首页名称" value="'+esc(n.display_name||'')+'"></label>'+
    '<label><span class="node-edit-mobile-label">位置</span><input class="row-location" maxlength="80" placeholder="自动 IP 位置" aria-label="'+id+' 的手动位置" value="'+loc+'"></label>'+
    '<label><span class="node-edit-mobile-label">排序</span><input class="row-sort" type="number" min="0" max="9999" step="1" aria-label="'+id+' 的首页顺序" title="1 最靠前；0 使用默认名称排序" value="'+(Number(n.sort_order)||0)+'"></label>'+
-   '<button type="button" data-node-action="toggle" class="subtle-btn node-edit-toggle" aria-expanded="false">编辑节点</button>'+
-   '<div class="node-edit-actions"><button type="button" data-node-action="save" class="primary-btn">保存</button><button type="button" data-node-action="advanced" class="subtle-btn">详细配置</button><details class="node-maintenance"><summary>节点维护</summary><div class="maintenance-actions"><button type="button" data-node-action="rebind" class="subtle-btn">重新连接</button><button type="button" data-node-action="delete" class="danger-btn">删除节点</button></div></details></div>'+
+   
+   '<div class="node-edit-actions"><button type="button" data-node-action="save" class="primary-btn">保存</button><button type="button" data-node-action="advanced" class="subtle-btn">详细配置</button><button type="button" data-node-action="rebind" class="subtle-btn">重新连接</button><button type="button" data-node-action="delete" class="danger-btn">删除节点</button></div>'+
    '<div class="row-feedback" aria-live="polite"></div></div>'
  }).join('')
 }
@@ -234,7 +234,6 @@ $('node-editor-list').addEventListener('click',async e=>{
   if(action==='up')row.parentNode.insertBefore(row,next);else row.parentNode.insertBefore(next,row);
   persistNodeOrder();return
  }
- if(action==='toggle'){const expanded=row.classList.toggle('editing');btn.textContent=expanded?'收起编辑':'编辑节点';btn.setAttribute('aria-expanded',String(expanded));return}
  if(action==='advanced'){showAdvancedNode(id);return}
  if(action==='save'){
   btn.disabled=true;
@@ -593,7 +592,10 @@ function renderNode(n){
    has?'<div class="compact-month"><span>'+billing.label+'流量</span><b>'+planAmountGB(used/1000000000)+'</b></div>':'';
   return cardStart+header+(chosen.length?metrics:'')+speedBlock+(cardFieldOn('compact','price')?priceRow:'')+(cardFieldOn('compact','traffic')?compactMonthly:'')+(cardFieldOn('compact','boot')?bootLine:'')+stabilityLine+routerInfo+alert+'</article>';
  }
- return cardStart+header+(chosen.length?metrics:'')+speedBlock+(cardFieldOn('cards','cumulative')?cumulative:'')+(cardFieldOn('cards','tags')?labels:'')+(cardFieldOn('cards','traffic')?(quotaBar||(has?'<div class="compact-month"><span>'+billing.label+'流量</span><b>'+planAmountGB(used/1000000000)+'</b></div>':'')):'')+(cardFieldOn('cards','price')?priceRow:'')+(cardFieldOn('cards','boot')?bootLine:'')+stabilityLine+routerInfo+alert+'</article>';
+ const visibleTags=cardFieldOn('cards','tags')?labels:'';
+ const visibleTraffic=cardFieldOn('cards','traffic')?(quotaBar||(has?'<div class="compact-month"><span>'+billing.label+'流量</span><b>'+planAmountGB(used/1000000000)+'</b></div>':'')):'';
+ const networkMeta=visibleTags||visibleTraffic?'<div class="card-network-meta">'+visibleTags+visibleTraffic+'</div>':'';
+ return cardStart+header+(chosen.length?metrics:'')+speedBlock+(cardFieldOn('cards','cumulative')?cumulative:'')+networkMeta+(cardFieldOn('cards','price')?priceRow:'')+(cardFieldOn('cards','boot')?bootLine:'')+stabilityLine+routerInfo+alert+'</article>';
 }
 async function alertsLoad(){try{const r=await fetch('/api/v1/alerts');if(!r.ok)return;const d=await r.json(),a=d.settings;$('a-offline').value=a.offline_seconds;$('a-cpu').value=a.cpu_threshold;$('a-memory').value=a.memory_threshold;$('a-disk').value=a.disk_threshold;$('a-duration').value=a.duration_seconds;$('a-webhook').value=a.webhook||'';renderAlerts(d.events)}catch(e){$('alerts-status').textContent=e.message}}
 function alertAge(start,end){const seconds=Math.max(0,Math.floor((end||Date.now()/1000)-start));return seconds<60?seconds+'秒':seconds<3600?Math.floor(seconds/60)+'分钟':seconds<86400?Math.floor(seconds/3600)+'小时':Math.floor(seconds/86400)+'天'}

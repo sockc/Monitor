@@ -47,10 +47,6 @@ const mobileRefinementCSS=`/* V0.9.10: search and group share one mobile row, di
 
 /* V0.9.12: one responsive mobile layout entry point; avoid layering further
    @media overrides into the legacy global stylesheet. */
-#view-settings .node-edit-toggle{display:none}
-#view-settings .node-maintenance{min-width:0;flex:1 1 auto;font-size:12px}
-#view-settings .node-maintenance summary{cursor:pointer;border:1px solid #52617d;border-radius:8px;padding:8px 12px;color:#bcd0e5}
-#view-settings .node-maintenance .maintenance-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
 @media(max-width:779px){
  body>header{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px!important;padding:10px 12px!important;align-items:center!important}
  body>header h2{grid-column:1!important;grid-row:1!important;font-size:17px!important;margin:0!important;min-width:0}
@@ -62,19 +58,11 @@ const mobileRefinementCSS=`/* V0.9.10: search and group share one mobile row, di
  body>header .top-nav button{flex:1 1 0!important;padding:8px 4px!important;font-size:12px!important;white-space:nowrap}
  #view-settings .node-edit-row{grid-template-columns:minmax(0,1fr) auto!important;gap:9px!important;align-items:center!important}
  #view-settings .node-edit-row .edit-node-identity{grid-column:1!important;min-width:0}
- #view-settings .node-edit-row .node-edit-toggle{display:inline-flex!important;grid-column:2!important;grid-row:1!important;padding:8px 12px!important}
- #view-settings .node-edit-row:not(.editing)>label,
- #view-settings .node-edit-row:not(.editing)>.node-edit-actions,
- #view-settings .node-edit-row:not(.editing)>.row-feedback{display:none!important}
- #view-settings .node-edit-row.editing>label{grid-column:1/-1!important;min-width:0}
- #view-settings .node-edit-row.editing .node-edit-actions,
- #view-settings .node-edit-row.editing .row-feedback{grid-column:1/-1!important}
  #view-settings .node-edit-row .node-edit-actions{display:flex!important;flex-wrap:wrap;gap:8px;align-items:center}
  #view-overview .glass-node{scroll-margin-top:95px}
 }
 @media(max-width:365px){
  body>header h2{font-size:15px!important}
  body>header #theme-select{width:76px!important}
- #view-settings .node-edit-row .node-edit-toggle{padding:7px 8px!important;font-size:11px!important}
 }
 `
