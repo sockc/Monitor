@@ -281,4 +281,45 @@ main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary
  #view-detail #detail-network #uptime-windows{grid-template-columns:repeat(2,minmax(0,1fr))!important}
  #view-detail .boot-stability-panel .boot-stability-disclosure summary{padding:11px 2px}
 }
+
+/* V0.9.25: compact overview chrome; preserve existing controls and card content. */
+#view-overview .overview-headline{margin:0 0 5px!important;gap:8px}
+#view-overview .overview-headline .dashboard-heading{margin:0 0 5px!important;min-height:0!important;gap:6px!important}
+#view-overview .overview-headline .dashboard-heading h1{font-size:18px!important;line-height:1.3!important;margin:0!important}
+#view-overview .overview-headline .summary-strip{margin:0!important;gap:6px!important}
+#view-overview .overview-headline .summary-strip>div{min-height:34px!important;height:auto!important;padding:4px 8px!important;gap:4px!important;border-radius:8px!important;box-sizing:border-box}
+#view-overview .overview-headline .summary-strip .summary-icon{display:none!important}
+#view-overview .overview-headline .summary-strip>div>div{display:flex;align-items:center;justify-content:center;gap:3px 6px;min-width:0;flex-wrap:wrap}
+#view-overview .overview-headline .summary-strip small{font-size:11px!important;line-height:1.2!important;margin:0!important}
+#view-overview .overview-headline .summary-strip strong{font-size:18px!important;line-height:1.2!important;margin:0!important}
+#view-overview .overview-network-strip{gap:6px;margin:5px 0}
+#view-overview .overview-network-strip>div{padding:4px 8px;gap:2px 6px;min-height:36px;border-radius:8px;box-sizing:border-box;line-height:1.25}
+#view-overview .overview-network-strip strong{font-size:14px;line-height:1.25}
+#view-overview #overview-month-coverage{font-size:10px;line-height:1.2}
+#view-overview .overview-ratio-track{height:3px}
+#view-overview .dashboard-toolbar{gap:5px 8px!important;margin:5px 0 6px!important;padding:0!important}
+#view-overview .dashboard-toolbar-head .toolbar-label h3{margin:0!important;font-size:15px!important;line-height:1.3!important}
+#view-overview .dashboard-toolbar-head #add-node{height:30px!important;min-height:30px!important;padding:4px 10px!important}
+#view-overview .dashboard-toolbar-head .layout-switch{padding:2px!important;gap:2px!important}
+#view-overview .dashboard-toolbar-head .layout-button{height:26px!important;min-height:26px!important;padding:3px 8px!important}
+#view-overview .overview-quick-filters{gap:4px!important;margin:0!important}
+#view-overview .overview-quick-filters button{height:30px!important;min-height:30px!important;padding:3px 8px!important}
+@media(min-width:1050px){
+ #view-overview .overview-headline{grid-template-columns:minmax(160px,1fr) minmax(520px,2fr)}
+ #view-overview .overview-headline .dashboard-heading{margin:0!important}
+ #view-overview .overview-headline .summary-strip>div>div{justify-content:flex-start}
+}
+@media(max-width:1049px){
+ #view-overview .overview-headline .summary-strip>div{flex-direction:row!important;min-height:38px!important}
+}
+@media(max-width:779px){
+ #view-overview .overview-headline .summary-strip>div{min-height:38px!important;padding:4px!important}
+ #view-overview .overview-network-strip{gap:5px}
+ #view-overview .overview-network-strip>div{padding:4px 6px;min-height:38px;font-size:10px}
+ #view-overview .overview-network-strip strong{font-size:12px}
+ #view-overview #overview-month-coverage{font-size:9px}
+ #view-overview .dashboard-toolbar-head #add-node,#view-overview .dashboard-toolbar-head #mobile-layout-select,#view-overview .overview-quick-filters button{height:36px!important;min-height:36px!important}
+ #view-overview .dashboard-toolbar-head .layout-switch{padding:0!important}
+ #view-overview .overview-quick-filters button{padding:3px 4px!important}
+}
 `
