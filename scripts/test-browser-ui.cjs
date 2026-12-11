@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');const path=require('node:path');
 const [fixture,out]=process.argv.slice(2);fs.mkdirSync(out,{recursive:true});
 const now=Math.floor(Date.now()/1000),seen=new Date().toISOString();
-const base={country_code:'DE',hostname:'test-host',os:'Linux',arch:'amd64',agent_version:'v0.9.19.3',cpu:23.2,memory:52.1,disk:38.2,rx_speed:420000,tx_speed:120000,rx_bytes:120000000,tx_bytes:30000000,cpu_cores:4,memory_used:2147483648,memory_total:4294967296,disk_used:15000000000,disk_total:50000000000,uptime:123456,boot_time:new Date(Date.now()-123456000).toISOString(),online:true,last_seen:seen,group:'云服务器',location:'新加坡',profile:{price_value:20,price_currency:'USD',billing_cycle:'year',port_mbps:1000,has_ipv4:1,has_ipv6:0}};
+const base={country_code:'DE',hostname:'test-host',public_ipv6:'2001:db8:abcd:1234:5678:90ab:cdef:1234',os:'Linux',arch:'amd64',agent_version:'v0.9.19.3',cpu:23.2,memory:52.1,disk:38.2,rx_speed:420000,tx_speed:120000,rx_bytes:120000000,tx_bytes:30000000,cpu_cores:4,memory_used:2147483648,memory_total:4294967296,disk_used:15000000000,disk_total:50000000000,uptime:123456,boot_time:new Date(Date.now()-123456000).toISOString(),online:true,last_seen:seen,group:'云服务器',location:'新加坡',profile:{price_value:20,price_currency:'USD',billing_cycle:'year',port_mbps:1000,has_ipv4:1,has_ipv6:0}};
 const nodes=[{...base,name:'n-online',display_name:'在线测试节点',favorite:true,sort_order:1,boot_stability:{first_seen:now-86400,last_seen:now,gap_count:3,server_overlap_count:1}},{...base,name:'n-offline',display_name:'离线测试节点',country_code:'US',online:false,last_seen:new Date(Date.now()-600000).toISOString(),sort_order:2},{...base,name:'n-pending',display_name:'等待接入',online:false,last_seen:'0001-01-01T00:00:00Z',sort_order:3},{...base,name:'n-router',display_name:'OpenWrt 路由器 · 很长的服务器名称测试',boot_stability:{first_seen:now-86400,last_seen:now,gap_count:0,server_overlap_count:0},os:'OpenWrt',group:'路由器',temperature_c:49.3,wan_interface:'eth0',sort_order:2.5}];
 const periods=Object.fromEntries(nodes.map(n=>[n.name,{timezone:'UTC',quota_gb:1000,today_rx:2000,today_tx:3000,month_rx:24000000000,month_tx:12000000000,has_samples:true,expires_on:''}]));
 const settings={offline_seconds:60,cpu_threshold:90,memory_threshold:90,disk_threshold:90,duration_seconds:60,webhook:''};
@@ -144,6 +144,17 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await info.click();await page.locator('#node-quick-info').waitFor({state:'visible'});assert.equal(await page.locator('#view-overview').isVisible(),true);
   if(width<780){await page.locator('#node-info-backdrop').waitFor({state:'visible'});await page.locator('#node-quick-info .node-info-close').click();await page.locator('#node-quick-info').waitFor({state:'hidden'});await info.tap();await page.locator('#node-quick-info').waitFor({state:'visible'})}
   await page.keyboard.press('Escape');await page.locator('#node-quick-info').waitFor({state:'hidden'});assert.equal(await page.locator('#node-info-backdrop').isVisible(),false);
+  for(const theme of ['glass','dark','light']){
+   await page.locator('#theme-select').selectOption(theme);await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);
+   await info.click();const panel=page.locator('#node-quick-info');await panel.waitFor({state:'visible'});
+   assert.match(await panel.innerText(),/2001:db8:abcd:1234:5678:90ab:cdef:1234/);
+   const result=await panel.evaluate(el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,win:innerWidth,h:innerHeight,scroll:el.scrollWidth,client:el.clientWidth,close:el.querySelector('.node-info-close').getBoundingClientRect().height}});
+   assert.ok(result.left>=-1&&result.right<=result.win+1&&result.top>=-1&&result.bottom<=result.h+1,label+' '+theme+' popup bounds '+JSON.stringify(result));
+   assert.ok(result.scroll<=result.client+2&&result.close>=(width<780?39:29),label+' '+theme+' popup controls');
+   await page.screenshot({path:path.join(out,label+'-quick-info-'+theme+'.png')});
+   await panel.locator('.node-info-close').click();await panel.waitFor({state:'hidden'});
+  }
+
   assert.equal(await page.locator('#node-group').count(),0);
   assert.equal(await page.locator('#node-search').isVisible(),false);
   assert.equal(await page.locator('[data-view="settings"] + #nav-search-toggle').count(),1);
@@ -174,7 +185,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   assert.match(await page.locator('#boot-stability-history').innerText(),/99.50%/);
   assert.match(await page.locator('#boot-stability-agent').innerText(),/HTTP 异常 · 本观测周期/);
   assert.match(await page.locator('#boot-stability-agent').innerText(),/周期未匹配/);
-  await checkOverflow('boot details');await page.screenshot({path:path.join(out,label+'-boot-stability.png'),fullPage:true});
+  await checkPageThemes('network','#detail-network .history-panel');await page.screenshot({path:path.join(out,label+'-boot-stability.png'),fullPage:true});
   failBootHistory=true;await click('#boot-stability-refresh');
   await page.waitForFunction(()=>document.getElementById('boot-stability-status').textContent.includes('部分数据不可用'));
   assert.match(await page.locator('#boot-stability-current').innerText(),/已恢复上报中断\s*3 次/);
