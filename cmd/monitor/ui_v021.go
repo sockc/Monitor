@@ -135,7 +135,7 @@ body>header #nav-search-toggle[aria-expanded=true]{color:var(--m-accent)!importa
 #view-overview .server-grid .dashboard-node.glass-node .card-identity{min-height:0!important;margin:0!important;gap:4px 6px!important}
 #view-overview .glass-node .card-identity-main .identity-text{gap:2px}
 #view-overview .glass-node .metric-five{margin:0!important;gap:7px!important}
-#view-overview .server-grid[data-layout=compact] .glass-node .metric-five{gap:5px!important}
+#view-overview .server-grid[data-layout=compact] .glass-node .metric-five{gap:5px!important;margin:0!important}
 #view-overview .glass-node .home-resource{gap:2px}
 #view-overview .glass-node .five-metric{gap:3px!important}
 #view-overview .home-sparkline{height:12px}
