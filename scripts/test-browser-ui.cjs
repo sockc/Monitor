@@ -57,6 +57,17 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   const click=sel=>page.locator(sel).click();
   const count=async n=>{await page.waitForFunction(n=>document.querySelectorAll('#nodes [data-node]').length===n,n)};
   const checkOverflow=async view=>{const dim=await page.evaluate(()=>({doc:document.documentElement.scrollWidth,win:innerWidth}));assert.ok(dim.doc<=dim.win+3,label+' '+view+' horizontal overflow '+JSON.stringify(dim))};
+  const checkPageThemes=async(view,selector)=>{
+   for(const theme of ['glass','dark','light']){
+    await page.locator('#theme-select').selectOption(theme);
+    await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);
+    await checkOverflow(view+' '+theme);
+    const panels=await page.locator(selector).evaluateAll(els=>els.filter(el=>el.getBoundingClientRect().height>0).map(el=>({width:el.getBoundingClientRect().width,scroll:el.scrollWidth,client:el.clientWidth,padding:parseFloat(getComputedStyle(el).paddingLeft)})));
+    assert.ok(panels.length>0,label+' '+view+' missing visible panel');
+    for(const p of panels){assert.ok(p.scroll<=p.client+3,label+' '+view+' '+theme+' panel overflow '+JSON.stringify(p));assert.ok(p.padding<=16,label+' '+view+' excessive panel padding')}
+    await page.screenshot({path:path.join(out,label+'-'+view+'-'+theme+'.png'),fullPage:true});
+   }
+  };
   await page.goto('http://monitor.test/');
   await count(4);
   const assertFlat=async()=>{assert.equal(await page.locator('#nodes .node-group-heading,#nodes [data-group-header]').count(),0);assert.deepEqual(await page.locator('#nodes [data-node]').evaluateAll(els=>els.map(el=>el.dataset.node)),['n-online','n-offline','n-router','n-pending'])};
@@ -152,7 +163,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   assert.ok(await page.locator('#detail-metrics .detail-meter').count()===3);
   await page.locator('#detail-chart').focus();await page.keyboard.press('End');
   assert.match(await page.locator('#detail-point').innerText(),/最高/);
-  await checkOverflow('detail');await page.screenshot({path:path.join(out,label+'-detail.png'),fullPage:true});
+  await checkPageThemes('detail','#view-detail .history-panel');await page.screenshot({path:path.join(out,label+'-detail.png'),fullPage:true});
   await click('[data-detail-tab="network"]');
   await page.waitForFunction(()=>document.getElementById('boot-stability-status').textContent.startsWith('已更新'));
   const current=await page.locator('#boot-stability-current').innerText();
@@ -181,8 +192,8 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await page.waitForFunction(()=>document.getElementById('history-legend').dataset.metric==='memory');
   await page.locator('#history-chart').focus();await page.keyboard.press('End');
   assert.match(await page.locator('#history-point').innerText(),/最高/);
-  await checkOverflow('statistics');await page.screenshot({path:path.join(out,label+'-statistics.png'),fullPage:true});
-  await click('[data-view="alerts"]');await page.locator('.event-item').first().waitFor();await checkOverflow('alerts');
+  await checkPageThemes('statistics','#view-statistics .history-panel');await page.screenshot({path:path.join(out,label+'-statistics.png'),fullPage:true});
+  await click('[data-view="alerts"]');await page.locator('.event-item').first().waitFor();await checkPageThemes('alerts','#view-alerts .event-item');
   await click('[data-view="settings"]');await click('[data-settings-tab="nodes"]');await page.locator('#node-cost-summary .storage-kpi').first().waitFor();assert.equal(await page.locator('.row-group').count(),0);assert.match(await page.locator('#node-cost-summary').innerText(),/80.00 USD/);await checkOverflow('node management');
   for(const theme of ['glass','dark','light']){
    await page.locator('#theme-select').selectOption(theme);await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);
@@ -224,7 +235,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await page.waitForFunction(()=>!document.getElementById('web-backup-create').disabled);page.once('dialog',d=>d.accept());await click('#web-backup-create');await page.waitForFunction(()=>document.querySelectorAll('.web-backup-row').length===1);assert.equal(webBackups.length,1);await click('.web-backup-row button:first-child');await page.waitForFunction(()=>document.getElementById('web-backup-status').textContent.includes('完整性校验通过'));await checkOverflow('backup list');page.once('dialog',d=>d.accept());await click('.web-backup-row button:last-child');await page.waitForFunction(()=>document.querySelectorAll('.web-backup-row').length===0);assert.equal(webBackups.length,0);
   await click('#storage-table-refresh');await page.locator('.storage-table-row').first().waitFor();
   await click('#storage-daily');await page.locator('.daily-traffic-row').first().waitFor();
-  await checkOverflow('storage');await page.screenshot({path:path.join(out,label+'-storage.png'),fullPage:true});
+  await checkPageThemes('storage','#view-settings .storage-section');await page.screenshot({path:path.join(out,label+'-storage.png'),fullPage:true});
   await page.goto('http://monitor.test/login');await page.locator('input[name="username"]').waitFor();await checkOverflow('login');
   await page.screenshot({path:path.join(out,label+'-login.png'),fullPage:true});
   assert.equal(errors.length,0,label+' JS errors: '+errors.join('; '));console.log('PASS',label,'all themes, layouts, header search, no group dropdown, summary filters, network totals, anomaly preference, charts, alerts, storage policy, table usage, daily traffic and login');await page.close();
