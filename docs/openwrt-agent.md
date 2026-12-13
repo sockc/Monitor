@@ -1,6 +1,6 @@
-# Monitor OpenWrt ARM64 Agent (V0.9.17)
+# Monitor OpenWrt Agent
 
-适用：OpenWrt aarch64，使用 procd。独立 Agent，不安装数据库、Web 或 Docker。
+V0.9.27 候选：aarch64、x86_64、armv7l，使用 procd。新增架构需通过交叉编译与实际设备验证；MIPS 和 ARMv5/v6 不支持。独立 Agent，不安装数据库、Web 或 Docker。
 
 ## 首次安装
 
@@ -11,7 +11,7 @@
 ```sh
 uname -m
 df -h /overlay
-wget -O /tmp/install-openwrt.sh https://github.com/sockc/Monitor/releases/download/v0.9.18/install-openwrt.sh
+wget -O /tmp/install-openwrt.sh https://github.com/sockc/Monitor/releases/latest/download/install-openwrt.sh
 sh /tmp/install-openwrt.sh https://你的-monitor-域名 节点ID
 ```
 
@@ -23,6 +23,10 @@ sh /tmp/install-openwrt.sh https://你的-monitor-域名 节点ID
 
 ```sh
 monitor-agentctl status
+monitor-agentctl start
+monitor-agentctl stop
+monitor-agentctl restart
+monitor-agentctl logs
 monitor-agentctl upgrade
 monitor-agentctl uninstall
 logread -e monitor
@@ -43,3 +47,5 @@ logread -e monitor
 ## 注意
 
 V0.9.17 仍需在不同 OpenWrt 固件、PPPoE 和代理环境下实机验证。若路由器使用自定义网络接口、内存紧张或 `pidof` 行为有差异，请先使用 `status` 和 `logread` 验证服务是否正常。
+
+旧版管理工具固定引用原发布版本。迁移至新版本时，先从正式 Release 获取与 SHA256SUMS 一致的新管理工具，再执行 upgrade。保留原配置和节点身份。

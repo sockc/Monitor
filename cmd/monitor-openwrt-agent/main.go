@@ -89,12 +89,12 @@ func operatingSystem()string {
 }
 var network = &wanCache{}
 func collect(name string,prev cpuStat)(sample,cpuStat){
- now:=readCPU();var cpu float64;if now.total>prev.total&&now.idle>=prev.idle{cpu=percent(now.total-prev.total-(now.idle-prev.idle),now.total-prev.total)}
+ now:=readCPU();var cpu float64;if now.total>prev.total&&now.idle>=prev.idle&&now.idle-prev.idle<=now.total-prev.total{cpu=percent(now.total-prev.total-(now.idle-prev.idle),now.total-prev.total)}
  host,_:=os.Hostname();s:=sample{Name:name,Hostname:host,OS:operatingSystem(),Arch:runtime.GOARCH,AgentVersion:version,CPUCores:runtime.NumCPU(),CPU:cpu,Timestamp:time.Now().UTC()}
  mem:=memInfo();s.MemoryTotal=mem["MemTotal"];available:=mem["MemAvailable"];if available==0{available=mem["MemFree"]+mem["Buffers"]+mem["Cached"]};if available>s.MemoryTotal{available=s.MemoryTotal};s.MemoryUsed=s.MemoryTotal-available;s.Memory=percent(s.MemoryUsed,s.MemoryTotal)
  var st syscall.Statfs_t
  if syscall.Statfs("/overlay",&st)!=nil{_ = syscall.Statfs("/",&st)}
- if st.Blocks>0{size:=uint64(st.Bsize);s.DiskTotal=st.Blocks*size;free:=st.Bavail*size;if free>s.DiskTotal{free=s.DiskTotal};s.DiskUsed=s.DiskTotal-free;s.Disk=percent(s.DiskUsed,s.DiskTotal)}
+ if st.Blocks>0{size:=uint64(st.Bsize);s.DiskTotal=uint64(st.Blocks)*size;free:=uint64(st.Bavail)*size;if free>s.DiskTotal{free=s.DiskTotal};s.DiskUsed=s.DiskTotal-free;s.Disk=percent(s.DiskUsed,s.DiskTotal)}
  device,wan6:=network.get()
  s.WANInterface=device;s.WAN6Interface=wan6
  s.RxBytes,s.TxBytes=networkBytes(device)
