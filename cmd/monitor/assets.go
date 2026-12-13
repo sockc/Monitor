@@ -117,12 +117,23 @@ async function drawHistory(){if(document.hidden||$('view-statistics').hidden)ret
 ['history-name','history-hours','history-metric'].forEach(k=>document.addEventListener('change',e=>{if(e.target.id===k){historyChartPoints=[];historyChartCursor=-1;paintResourceChart($('history-chart'),[],[$('history-metric').value],$('history-hours').value);$('history-point').textContent='正在读取历史数据…';$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren();drawHistory()}}));async function drawTraffic(){if(document.hidden||$('view-statistics').hidden)return;const ticket=historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value;if(!name)return;try{const r=await fetch('/api/v1/traffic?name='+encodeURIComponent(name)+'&hours='+(hours==='8760'?'720':hours));if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('view-statistics').hidden)return;$('traffic-summary').textContent=hours==='8760'?'365天资源趋势 · 流量仅查询最近30天':'统计范围内的采样增量';$('traffic-kpis').innerHTML=storageKPI('接收流量',formatBytes(d.rx),'下载')+storageKPI('发送流量',formatBytes(d.tx),'上传')+storageKPI('合计',formatBytes(d.rx+d.tx),'接收 + 发送');const shown=d.buckets.slice(-24),max=Math.max(1,...shown.map(b=>b.rx+b.tx));$('traffic-bars').innerHTML=shown.length?shown.map(b=>'<div class="item traffic-row"><span>'+esc(new Date(b.time*1000).toLocaleString())+'</span><div class="traffic-stack" aria-label="'+esc('接收 '+formatBytes(b.rx)+'，发送 '+formatBytes(b.tx))+'"><i style="width:'+(b.rx/max*100)+'%"></i><i style="width:'+(b.tx/max*100)+'%"></i></div><strong>'+formatBytes(b.rx+b.tx)+'</strong></div>').join(''):'<p class="muted">当前范围没有流量记录</p>'}catch(e){if(ticket===historyFetchSequence&&$('history-name').value===name){$('traffic-summary').textContent='流量查询失败：'+e.message;$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren()}}}
 function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage'){refreshStorage();loadStoragePolicy();loadWebBackups()}if(tab==='management'){loadManagementPolicy();loadAgentOperations();loadUpgradeInventory();}if(tab==='nodes'&&typeof renderNodeCosts==='function'&&cachedNodes.length)renderNodeCosts(cachedNodes)}
 document.querySelectorAll('.settings-tab').forEach(b=>b.addEventListener('click',()=>switchSettingsTab(b.dataset.settingsTab)));
-function toggleAddPanel(show){switchView('settings');switchSettingsTab('nodes');$('add-panel').hidden=!show;if(show){$('server-url').value=$('server-url').value||(location.origin.startsWith('https://')?location.origin:'');$('add-panel').scrollIntoView({behavior:'smooth',block:'nearest'})}}
-$('add-node').addEventListener('click',()=>toggleAddPanel(true));
-$('show-add-node').addEventListener('click',()=>toggleAddPanel(true));
-$('hide-add-node').addEventListener('click',()=>{$('add-panel').hidden=true;$('show-add-node').focus()});
-switchSettingsTab('nodes');
-function generatedInstallCommand(url,id,token,target){
+let addAnchor=null,addBusy=false,pendingInstall=null,addStatusTimer=0;
+function closeAddMenu(){if(addBusy)return;$('add-menu').hidden=true;if(addAnchor)addAnchor.setAttribute('aria-expanded','false')}
+function toggleAddMenu(button){
+ if(addBusy)return;
+ if(addAnchor===button&&!$('add-menu').hidden){closeAddMenu();return}
+ closeAddMenu();addAnchor=button;button.parentElement.append($('add-menu'));$('add-menu').hidden=false;button.setAttribute('aria-expanded','true');
+ $('install-command').hidden=!pendingInstall;
+}
+function addFeedback(message){clearTimeout(addStatusTimer);const status=$('create-status');status.textContent=message;status.hidden=false;addStatusTimer=setTimeout(()=>{status.hidden=true},3500)}
+for(const id of ['add-node','show-add-node'])$(id).addEventListener('click',()=>toggleAddMenu($(id)));
+document.addEventListener('click',e=>{if(!e.target.closest('.add-node-anchor')&&!e.target.closest('#add-menu'))closeAddMenu()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('add-menu').hidden){closeAddMenu();if(addAnchor&&addAnchor.offsetParent)addAnchor.focus()}});
+ switchSettingsTab('nodes');
+ function generatedInstallCommand(url,id,token,target){
+ if(target==='openwrt'){
+  return "wget -O /tmp/install-openwrt.sh https://raw.githubusercontent.com/sockc/Monitor/main/scripts/install-openwrt.sh && printf '%s\\n' '"+token+"' | sh /tmp/install-openwrt.sh '"+url+"' '"+id+"'";
+ }
  if(target==='windows'){
   return "$p=Join-Path $env:TEMP 'monitor-install-windows.ps1'; Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -TimeoutSec 40 'https://raw.githubusercontent.com/sockc/Monitor/main/scripts/install-windows.ps1' -OutFile $p; & $p -Action Install -Server '"+url+"' -NodeName '"+id+"' -Token '"+token+"'";
  }
@@ -131,26 +142,37 @@ function generatedInstallCommand(url,id,token,target){
 function generatedReconnectCommand(url,id,token){
  return 'curl -fsSL https://raw.githubusercontent.com/sockc/Monitor/main/scripts/rebind-agent.sh -o /tmp/monitor-rebind.sh && sudo env MONITOR_SERVER='+url+' MONITOR_NODE_NAME='+id+' MONITOR_AGENT_TOKEN='+token+' bash /tmp/monitor-rebind.sh';
 }
-$('create-node').addEventListener('submit',async e=>{
- e.preventDefault();
- let parsed;try{parsed=new URL($('server-url').value.trim())}catch(error){$('create-status').textContent='Server 地址无效';return}
- const safeHost=[...parsed.hostname].every(c=>'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-'.includes(c));
- if(parsed.protocol!=='https:'||!safeHost||!parsed.hostname||parsed.username||parsed.password||parsed.search||parsed.hash||parsed.pathname!=='/'){$('create-status').textContent='请输入完整的 HTTPS Server 域名';return}
- const url=parsed.origin;
+async function installForPlatform(target){
+ if(pendingInstall){pendingInstall.command=generatedInstallCommand(pendingInstall.url,pendingInstall.name,pendingInstall.token,target);return pendingInstall.command}
+ let parsed;try{parsed=new URL(location.origin)}catch(e){}
+ if(!parsed||parsed.protocol!=='https:'){
+  const value=prompt('请输入 Monitor 的 HTTPS Server 地址');if(!value)throw Error('已取消');
+  try{parsed=new URL(value.trim())}catch(e){throw Error('Server 地址无效')}
+ }
+ if(parsed.protocol!=='https:'||!parsed.hostname||![...parsed.hostname].every(c=>'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-'.includes(c))||parsed.username||parsed.password||parsed.search||parsed.hash||parsed.pathname!=='/')throw Error('请输入完整的 HTTPS Server 域名');
+ const r=await fetch('/api/v1/tokens',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+ if(!r.ok)throw Error('HTTP '+r.status);
+ const data=await r.json();
+ pendingInstall={url:parsed.origin,name:data.name,token:data.token,command:generatedInstallCommand(parsed.origin,data.name,data.token,target)};
+ return pendingInstall.command
+}
+$('add-menu').addEventListener('click',async e=>{
+ const button=e.target.closest('[data-install-platform]');if(!button||addBusy)return;
+ addBusy=true;const buttons=[...$('add-menu').querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
  try{
-  const r=await fetch('/api/v1/tokens',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-  if(!r.ok)throw Error('HTTP '+r.status);
-  const data=await r.json();
-  $('install-command').value=generatedInstallCommand(url,data.name,data.token,$('install-target').value);
-  $('create-status').textContent='节点已创建（随机 ID '+data.name+'），复制命令到新 VPS 安装即可。';
-  await refresh()
- }catch(err){$('create-status').textContent='创建失败：'+err.message}
+  const commandPromise=installForPlatform(button.dataset.installPlatform);
+  let copyPromise;
+  if(navigator.clipboard&&typeof ClipboardItem==='function'&&navigator.clipboard.write){
+   try{copyPromise=navigator.clipboard.write([new ClipboardItem({'text/plain':commandPromise.then(s=>new Blob([s],{type:'text/plain'}))})]);copyPromise.catch(()=>{})}catch(e){}
+  }
+  const command=await commandPromise;
+  try{if(copyPromise)await copyPromise;else await navigator.clipboard.writeText(command)}
+  catch(e){$('install-command').value=command;$('install-command').hidden=false;$('install-command').focus();$('install-command').select();addFeedback('自动复制失败，请手动复制；再次点击不会重复创建节点');return}
+  pendingInstall=null;$('install-command').value='';$('install-command').hidden=true;addBusy=false;closeAddMenu();addFeedback('安装命令已复制');refresh();
+ }catch(err){addFeedback('创建失败：'+err.message)}
+ finally{addBusy=false;buttons.forEach(b=>b.disabled=false)}
 });
-$('copy-command').addEventListener('click',async()=>{
- try{await navigator.clipboard.writeText($('install-command').value);$('create-status').textContent='已复制到剪贴板'}
- catch(e){$('create-status').textContent='复制失败，请手动复制'}
-});
-let editorSignature='';
+ let editorSignature='';
 function renderNodeEditorRows(nodes,force=false){
  const area=$('node-editor-list');
  if(!area)return;

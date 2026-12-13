@@ -15,7 +15,7 @@ func TestDashboardUIControls(t *testing.T) {
   "detail-chart-status", "detail-traffic", "detail-info",
   "detail-network-info", "detail-performance", "detail-network", "detail-system",
   "settings-nodes", "settings-limits", "settings-alerts", "settings-account",
-  "show-add-node", "hide-add-node", "add-panel", "theme-select", "settings-appearance", "create-node",
+  "show-add-node", "add-menu", "theme-select", "settings-appearance", "install-command",
   "metadata-form", "metadata-name", "metadata-display", "metadata-group", "metadata-location", "metadata-provider", "metadata-country", "metadata-price", "metadata-currency", "metadata-cycle", "metadata-port", "metadata-ipv4", "metadata-ipv6", "metadata-start", "metadata-expires", "metadata-quota",
   "metadata-notes", "metadata-auto-location", "metadata-status", "node-editor-list", "metadata-advanced", "metadata-advanced-close",
   "node-rebind-panel", "node-rebind-command", "node-rebind-copy", "node-rebind-close", "node-rebind-status", "node-quick-info",

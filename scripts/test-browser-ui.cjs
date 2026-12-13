@@ -223,6 +223,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
    await page.screenshot({path:path.join(out,label+'-node-editor-'+theme+'.png'),fullPage:true});
   }
   const direct=page.locator('#node-editor-list [data-edit-node="n-online"]');
+  await click('#show-add-node');assert.equal(await page.locator('#add-menu').isVisible(),true);assert.equal(await page.locator('#add-menu [data-install-platform]').count(),3);await page.keyboard.press('Escape');assert.equal(await page.locator('#add-menu').isVisible(),false);
   await direct.locator('[data-node-action="advanced"]').click();assert.equal(await page.locator('#metadata-advanced').isVisible(),true);await click('#metadata-advanced-close');
   const beforeMaintenance=requests.filter(r=>/node-rebind|node-manage/.test(r)).length;
   page.once('dialog',d=>d.dismiss());await direct.locator('[data-node-action="rebind"]').click();

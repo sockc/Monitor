@@ -16,7 +16,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
   <div class="dashboard-toolbar-head">
    <div class="toolbar-label"><h3>服务器列表</h3><span id="node-visible-count" class="muted">—</span></div>
    <div class="dashboard-toolbar-actions">
-    <button type="button" class="primary-btn" id="add-node">＋ 添加</button>
+    <div class="add-node-anchor"><button type="button" class="primary-btn" id="add-node" aria-expanded="false" aria-controls="add-menu">＋ 添加</button></div>
     <div class="layout-switch" role="group" aria-label="服务器显示方式"><button type="button" class="layout-button" data-layout="cards">标准</button><button type="button" class="layout-button active" data-layout="compact">紧凑</button><button type="button" class="layout-button" data-layout="list">列表</button><select id="mobile-layout-select" aria-label="服务器显示方式"><option value="cards">标准</option><option value="compact" selected>紧凑</option><option value="list">列表</option></select></div>
    </div>
   </div>
@@ -79,7 +79,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
   </nav>
   <div class="settings-content">
    <div class="settings-pane" id="settings-nodes" role="tabpanel">
-    <div class="settings-pane-heading"><div><h2>节点管理</h2><p class="muted">维护名称、位置和备注，或生成新的 Agent 安装命令</p></div><button type="button" id="show-add-node" class="primary-btn">＋ 添加节点</button></div>
+    <div class="settings-pane-heading"><div><h2>节点管理</h2><p class="muted">维护名称、位置和备注，或生成新的 Agent 安装命令</p></div><div class="add-node-anchor"><button type="button" id="show-add-node" aria-expanded="false" aria-controls="add-menu" class="primary-btn">＋ 添加节点</button></div></div>
     <section class="settings-card"><div class="settings-card-heading"><h3>费用汇总</h3><p class="muted">按原币种分别显示月均与年化经常性费用；一次性费用独立统计，不换算汇率。</p></div><div id="node-cost-summary" class="detail-data-grid"></div></section>
     <section class="settings-card"><div class="settings-card-heading"><h3>编辑节点</h3><p class="muted">可拖动排序（电脑）或点击上下箭头（手机），自动同步；编辑名称、位置等资料仍需单独保存。</p></div>
      <div class="node-editor-head" aria-hidden="true"><span>节点 / 状态</span><span>首页显示名称</span><span>位置（可留空）</span><span>顺序</span><span>操作</span></div>
@@ -113,10 +113,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
      <div class="form-actions"><button id="node-rebind-copy" type="button" class="primary-btn">复制命令</button><span id="node-rebind-status" class="form-feedback" role="status"></span></div>
      <p class="field-hint">重新连接会轮换该节点认证令牌，原令牌立即失效。节点历史和显示资料不变，请立即在对应 VPS 执行命令。</p>
     </section>
-    <section class="settings-card" id="add-panel" hidden><div class="settings-card-heading"><h3>添加服务器</h3><button type="button" id="hide-add-node" class="subtle-btn">收起</button></div><p class="field-hint">系统自动生成固定节点 ID 和专属令牌，无需输入节点名。安装成功后在上面的列表修改首页显示名称。</p>
-     <form id="create-node" class="settings-form"><label class="form-field form-wide"><span>Monitor 服务器地址</span><input id="server-url" placeholder="https://monitor.example.com" type="url" required></label><label class="form-field"><span>安装平台</span><select id="install-target" aria-label="Agent 安装平台"><option value="linux">Linux (AMD64 / ARM64)</option><option value="windows">Windows (x64)</option></select></label><div class="form-actions"><button type="submit" class="primary-btn">一键生成安装命令</button><span id="create-status" class="form-feedback" role="status"></span></div></form>
-     <label class="form-field"><span>专属安装命令</span><textarea id="install-command" rows="3" readonly spellcheck="false" aria-label="安装命令"></textarea></label><button type="button" id="copy-command" class="subtle-btn">复制命令</button><p class="field-hint">Linux 在 root 终端执行；Windows 请使用管理员 PowerShell。安装命令包含节点认证令牌，不要分享或保留在公开历史记录中。</p>
-    </section>
+    <div id="add-menu" class="add-menu" hidden><button type="button" data-install-platform="linux">Linux <span aria-hidden="true">⧉</span></button><button type="button" data-install-platform="windows">Windows <span aria-hidden="true">⧉</span></button><button type="button" data-install-platform="openwrt">OpenWrt <span aria-hidden="true">⧉</span></button><textarea id="install-command" readonly rows="3" spellcheck="false" aria-label="安装命令（复制失败时手动复制）" hidden></textarea></div><span id="create-status" class="add-copy-feedback" role="status" hidden></span>
    </div>
    <div class="settings-pane" id="settings-limits" role="tabpanel" hidden>
     <div class="settings-pane-heading"><div><h2>流量与到期提醒</h2><p class="muted">按服务器分别设置统计时区、月额度及续费提醒</p></div></div>

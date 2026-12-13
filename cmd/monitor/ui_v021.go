@@ -294,4 +294,14 @@ main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary
 #view-overview .glass-node .resource-stack .home-resource{gap:1px}
 #view-overview .glass-node .resource-stack .home-sparkline{height:9px}
 #view-overview .server-grid[data-layout=compact] .glass-node .home-resource-bar{min-height:21px;font-size:11px;padding:2px 5px}
+
+/* V0.9.25: small vertical install menu anchored to the current button. */
+.add-node-anchor{position:relative;flex:none;display:inline-flex}
+.add-menu{position:absolute;right:0;top:calc(100% + 5px);z-index:45;width:184px;max-width:calc(100vw - 24px);padding:4px;border:1px solid var(--m-line);background:var(--m-surface);color:var(--m-text);border-radius:9px;box-shadow:0 8px 24px #0003;box-sizing:border-box}
+.add-menu[hidden],.add-menu textarea[hidden],.add-copy-feedback[hidden]{display:none!important}
+.add-menu button{display:flex!important;align-items:center;justify-content:space-between;width:100%;min-height:36px;padding:6px 10px!important;border:0!important;background:transparent!important;color:var(--m-text)!important;border-radius:5px;text-align:left;font-size:13px}
+.add-menu button:hover,.add-menu button:focus-visible{background:var(--m-inset)!important}
+.add-menu button span{color:var(--m-muted)}
+.add-menu textarea{width:100%;box-sizing:border-box;font-size:10px}
+.add-copy-feedback{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:70;max-width:90vw;padding:8px 12px;background:var(--m-surface);color:var(--m-text);border:1px solid var(--m-line);border-radius:8px;font-size:13px;box-shadow:0 4px 20px #0003}
 `
