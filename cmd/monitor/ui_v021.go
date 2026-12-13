@@ -105,7 +105,6 @@ body>header #nav-search-toggle[aria-expanded=true]{color:var(--m-accent)!importa
  width:26px!important;height:26px!important;min-width:26px!important;min-height:26px!important;max-width:26px!important;box-sizing:border-box;
  padding:0!important;margin:0!important;display:grid!important;place-items:center!important;line-height:1!important
 }
-#view-overview .glass-node .card-identity-actions .node-favorite-trigger{font-size:18px!important}
 #view-overview .glass-node .card-identity-actions .node-info-trigger{font-size:14px!important}
 #view-overview .glass-node .card-alerts span{max-width:100%;overflow-wrap:anywhere;box-sizing:border-box}
 @media(max-width:779px){
@@ -281,4 +280,18 @@ main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary
  #view-detail #detail-network #uptime-windows{grid-template-columns:repeat(2,minmax(0,1fr))!important}
  #view-detail .boot-stability-panel .boot-stability-disclosure summary{padding:11px 2px}
 }
+
+/* V0.9.25: resource values inside a fixed full-width track. */
+#view-overview .server-grid .glass-node .resource-stack{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:4px!important}
+#view-overview .glass-node .home-resource-bar{position:relative;isolation:isolate;display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0;min-height:24px;padding:3px 7px;box-sizing:border-box;border-radius:6px;overflow:hidden;background:var(--m-inset);color:var(--m-text);font-size:12px;line-height:1.3}
+#view-overview .glass-node .home-resource-bar i{position:absolute;inset:0 auto 0 0;z-index:-1;opacity:.36;border-radius:6px;background:var(--m-cpu)}
+#view-overview .glass-node .home-resource-memory .home-resource-bar i{background:var(--m-memory)}
+#view-overview .glass-node .home-resource-disk .home-resource-bar i{background:var(--m-disk)}
+#view-overview .glass-node .home-resource-bar.warm i{background:#e8a044}
+#view-overview .glass-node .home-resource-bar.critical i{background:#e35b61}
+#view-overview .glass-node .home-resource-bar span{flex:none;white-space:nowrap}
+#view-overview .glass-node .home-resource-bar b{min-width:0;text-align:right;font-size:inherit;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#view-overview .glass-node .resource-stack .home-resource{gap:1px}
+#view-overview .glass-node .resource-stack .home-sparkline{height:9px}
+#view-overview .server-grid[data-layout=compact] .glass-node .home-resource-bar{min-height:21px;font-size:11px;padding:2px 5px}
 `

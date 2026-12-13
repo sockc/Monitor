@@ -20,7 +20,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
     <div class="layout-switch" role="group" aria-label="服务器显示方式"><button type="button" class="layout-button" data-layout="cards">标准</button><button type="button" class="layout-button active" data-layout="compact">紧凑</button><button type="button" class="layout-button" data-layout="list">列表</button><select id="mobile-layout-select" aria-label="服务器显示方式"><option value="cards">标准</option><option value="compact" selected>紧凑</option><option value="list">列表</option></select></div>
    </div>
   </div>
-  <div class="overview-quick-filters" role="group" aria-label="节点快捷筛选"><button type="button" class="selected" data-node-filter="all" aria-pressed="true">全部</button><button type="button" data-node-filter="favorite" aria-pressed="false">★ 收藏</button><button type="button" data-node-filter="online" aria-pressed="false">在线</button><button type="button" data-node-filter="offline" aria-pressed="false">离线</button><button type="button" data-node-filter="alert" aria-pressed="false">异常</button></div>
+  <div class="overview-quick-filters" role="group" aria-label="节点快捷筛选"><button type="button" class="selected" data-node-filter="all" aria-pressed="true">全部</button><button type="button" data-node-filter="online" aria-pressed="false">在线</button><button type="button" data-node-filter="offline" aria-pressed="false">离线</button><button type="button" data-node-filter="alert" aria-pressed="false">异常</button></div>
  </div>
  <section id="nodes" aria-label="服务器列表"></section>
  <div id="node-info-backdrop" class="node-info-backdrop" hidden></div><div id="node-quick-info" class="node-quick-info" role="region" aria-label="机器基本信息" hidden></div>

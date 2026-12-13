@@ -354,7 +354,7 @@ function nodeHasAlert(n){
   (p.expires_on&&daysUntil(p.expires_on,p.timezone)<=7)||
   lastAlertEvents.some(e=>!e.end&&e.node===n.name&&e.kind!=='offline');
 }
-function filteredNodes(nodes){const q=homeSearchOpen?$('node-search').value.trim().toLowerCase():'';return nodes.filter(n=>(!q||[n.name,n.display_name,n.location,n.os,n.notes,n.hostname].some(x=>String(x||'').toLowerCase().includes(q)))&&(nodeFilter!=='favorite'||n.favorite)&&(nodeFilter!=='alert'||nodeHasAlert(n))&&(nodeFilter!=='online'||n.online)&&(nodeFilter!=='offline'||(!n.online&&n.last_seen&&Date.parse(n.last_seen)>0))).sort(nodeOrder)}
+function filteredNodes(nodes){const q=homeSearchOpen?$('node-search').value.trim().toLowerCase():'';return nodes.filter(n=>(!q||[n.name,n.display_name,n.location,n.os,n.notes,n.hostname].some(x=>String(x||'').toLowerCase().includes(q)))&&(nodeFilter!=='alert'||nodeHasAlert(n))&&(nodeFilter!=='online'||n.online)&&(nodeFilter!=='offline'||(!n.online&&n.last_seen&&Date.parse(n.last_seen)>0))).sort(nodeOrder)}
 $('node-search').addEventListener('input',()=>{saveOverviewFilters();renderOverviewNodes()});
 let currentLayout='compact';let trafficPeriods={};let nodeLimitsCache={};
 const cardFieldLabels={cpu:'CPU 使用率',memory:'内存使用率',disk:'磁盘使用率',speed:'实时上传／下载',traffic:'套餐周期流量',price:'套餐与到期',cumulative:'累计网卡流量',tags:'IPv4／IPv6 与带宽',boot:'开机时间',stability:'本次开机上报中断次数',trend:'实时微趋势（浏览器内存）'};
@@ -375,7 +375,7 @@ $('card-fields-layout').addEventListener('change',updateCardFieldsEditor);
 $('card-fields-reset').addEventListener('click',()=>{delete cardFieldPreferences[$('card-fields-layout').value];saveCardFields();updateCardFieldsEditor();renderOverviewNodes()});
 updateCardFieldsEditor();
 let nodeFilter='all';
-try{const f=localStorage.getItem('monitor-quick-filter');if(['all','favorite','alert','online','offline'].includes(f))nodeFilter=f;localStorage.removeItem('monitor-collapsed-groups')}catch(e){}
+try{const f=localStorage.getItem('monitor-quick-filter');if(['all','alert','online','offline'].includes(f))nodeFilter=f;localStorage.removeItem('monitor-collapsed-groups')}catch(e){}
 function setNodeFilter(next){nodeFilter=next;updateSummarySelection();try{localStorage.setItem('monitor-quick-filter',next)}catch(e){};document.querySelectorAll('[data-node-filter]').forEach(b=>{const on=b.dataset.nodeFilter===next;b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on))});renderOverviewNodes()}
 document.querySelectorAll('[data-node-filter]').forEach(b=>b.addEventListener('click',()=>setNodeFilter(b.dataset.nodeFilter)));
 function updateSummarySelection(){document.querySelectorAll('[data-summary-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.summaryFilter===nodeFilter)))}
@@ -416,12 +416,12 @@ function renderOverviewNodes(){
  updateOverviewNetwork();$('nav-search-result').textContent=searching?'匹配 '+visible.length+' / '+cachedNodes.length+' 台':'输入关键词筛选服务器';
  if(layoutChanged){root.replaceChildren();root.dataset.renderedLayout=currentLayout}
  // One flat roster: saved order is global, independent of legacy group metadata.
- const desired=homeAlertFirst?[...visible].sort((a,b)=>Number(nodeHasAlert(b))-Number(nodeHasAlert(a))||nodeOrder(a,b)):visible;
+ const desired=[...visible].sort((a,b)=>Number(Boolean(b.online))-Number(Boolean(a.online))||(homeAlertFirst&&a.online&&b.online?Number(nodeHasAlert(b))-Number(nodeHasAlert(a)):0)||nodeOrder(a,b));
  const keys=new Set(desired.map(n=>n.name)),existingByKey=new Map();
  for(const el of [...root.children]){const key=el.dataset.node;if(!key||!keys.has(key))el.remove();else existingByKey.set(key,el)}
  if(!desired.length){
   root.replaceChildren();const empty=document.createElement('div');empty.className='dashboard-empty';
-  empty.textContent=searching?'没有匹配的服务器':nodeFilter==='favorite'?'还没有收藏的服务器':nodeFilter==='alert'?'当前筛选中没有异常服务器':nodeFilter==='online'?'暂无在线服务器':nodeFilter==='offline'?'暂无离线服务器':'没有匹配的服务器';
+  empty.textContent=searching?'没有匹配的服务器':nodeFilter==='alert'?'当前筛选中没有异常服务器':nodeFilter==='online'?'暂无在线服务器':nodeFilter==='offline'?'暂无离线服务器':'没有匹配的服务器';
   root.appendChild(empty)
  }else{
   const tpl=document.createElement('template');
@@ -445,11 +445,6 @@ function renderOverviewNodes(){
    if(!layoutChanged)positionNodeInfo();else showNodeInfo(quickInfoNode,quickInfoPinned)
   }else hideNodeInfo()
  }
-}
-async function saveNodeFavorite(name,favorite){
- const res=await fetch('/api/v1/node-ui',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'favorite',name,favorite})});
- if(!res.ok)throw Error(await res.text());
- nodeMutationSequence++;const node=cachedNodes.find(n=>n.name===name);if(node)node.favorite=favorite;renderOverviewNodes();
 }
 function dateInZone(zone){try{const d=new Intl.DateTimeFormat('en-GB',{timeZone:zone||'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const get=x=>d.find(y=>y.type===x).value;return get('year')+'-'+get('month')+'-'+get('day')}catch(e){return new Date().toISOString().slice(0,10)}}
 function daysUntil(date,zone){if(!date)return null;return Math.round((Date.parse(date+'T00:00:00Z')-Date.parse(dateInZone(zone)+'T00:00:00Z'))/86400000)}
@@ -531,6 +526,14 @@ function showNodeInfo(id,pinned=false){
 }
 function scheduleHideNodeInfo(){clearTimeout(quickInfoTimer);if(!quickInfoPinned)quickInfoTimer=setTimeout(hideNodeInfo,180)}
 function percentLabel(pct){return pct>0&&pct<0.1?'<0.1%':pct.toFixed(1)+'%'}
+function homeResourceBar(n,key){
+ const cores=Number(n.cpu_cores),label=key==='cpu'?'CPU'+(Number.isInteger(cores)&&cores>0?' · '+cores+'C':''):key==='memory'?'内存':'磁盘';
+ const raw=n[key],valid=Boolean(n.online)&&raw!=null&&Number.isFinite(Number(raw)),pct=valid?Math.max(0,Math.min(100,Number(raw))):0;
+ const total=Number(n[key+'_total']),used=Number(n[key+'_used']);
+ const quantity=valid&&key!=='cpu'&&total>0&&n[key+'_used']!=null&&Number.isFinite(used)&&used>=0?binaryAmount(used)+' / '+binaryAmount(total)+' · ':'';
+ const value=valid?quantity+pct.toFixed(1)+'%':'—';
+ return '<div class="home-resource-bar '+(pct>=90?'critical':pct>=70?'warm':'')+'" role="group" aria-label="'+esc(label+' '+value)+'"><i aria-hidden="true" style="width:'+pct+'%"></i><span>'+label+'</span><b>'+value+'</b></div>';
+}
 function renderNode(n){
  const name=esc(n.display_name||n.name),id=esc(n.name),online=Boolean(n.online),profile=n.profile||{},period=trafficPeriods[n.name]||{},code=n.country_code||'';
  const loc=n.location||'',provider=profile.provider||'';
@@ -545,7 +548,7 @@ function renderNode(n){
  const chosen=['cpu','memory','disk'].filter(key=>cardFieldOn(currentLayout,key));
  const speedOn=cardFieldOn(currentLayout,'speed'),speedBlock=speedOn?'<div class="home-speed"><div><small>↓ 下载</small><strong>'+(online?compactSpeed(n.rx_speed):'—')+'</strong></div><div><small>↑ 上传</small><strong>'+(online?compactSpeed(n.tx_speed):'—')+'</strong></div></div>':'';
  const trendOn=cardFieldOn(currentLayout,'trend')&&online;
- const metrics='<div class="metric-five" style="--metric-count:'+Math.max(1,chosen.length)+'">'+chosen.map(key=>{const label=({cpu:'CPU',memory:'内存',disk:'磁盘'})[key],value=Number(n[key]);return '<div class="home-resource home-resource-'+key+'">'+metricFive(label,online&&Number.isFinite(value)?value.toFixed(1)+'%':'—',n[key],'percent')+(trendOn&&key!=='disk'?homeTrend(n,key):'')+'</div>'}).join('')+'</div>';
+ const metrics='<div class="metric-five resource-stack">'+chosen.map(key=>'<div class="home-resource home-resource-'+key+'">'+homeResourceBar(n,key)+(trendOn&&key!=='disk'?homeTrend(n,key):'')+'</div>').join('')+'</div>';
  const cumulative='<div class="card-cumulative"><span>↑ 累计上传 <b>'+binaryAmount(n.tx_bytes||0)+'</b></span><span>↓ 累计下载 <b>'+binaryAmount(n.rx_bytes||0)+'</b></span></div>';
  const port=planPort(profile.port_mbps);
  const tags=(port?'<span class="plan-tag tag-bandwidth">'+port+'</span>':'')+(Number(period.quota_gb)>0?'<span class="plan-tag tag-quota">'+planAmountGB(period.quota_gb)+'/月</span>':'')+ipCapability('IPv4',profile.has_ipv4??-1,n.public_ipv4||'','tag-ip4')+ipCapability('IPv6',profile.has_ipv6??-1,n.public_ipv6||'','tag-ip6');
@@ -578,11 +581,10 @@ function renderNode(n){
  const bootLine=boot?'<div class="node-boot-line"><span>开机 <time datetime="'+esc(n.boot_time)+'">'+esc(boot)+'</time></span>'+(nodeUptime(n.uptime)?'<span>'+esc(nodeUptime(n.uptime))+'</span>':'')+'</div>':'';
  const stabilityLine=cardFieldOn(currentLayout,'stability')?renderBootCard(n):'';
  const infoButton='<button type="button" class="node-info-trigger" data-info-node="'+id+'" aria-label="查看 '+name+' 的机器基本信息" aria-controls="node-quick-info" aria-expanded="false" title="机器基本信息">!</button>';
- const favButton='<button type="button" class="node-favorite-trigger '+(n.favorite?'is-favorite':'')+'" data-fav-node="'+id+'" aria-label="'+(n.favorite?'取消收藏 ':'收藏 ')+name+'" title="'+(n.favorite?'取消收藏':'收藏服务器')+'" aria-pressed="'+Boolean(n.favorite)+'">'+(n.favorite?'★':'☆')+'</button>';
- const header='<div class="card-identity"><div class="card-identity-main"><span class="status-dot '+(online?'on':'off')+'"></span>'+(flag?'<span class="country-flag" title="'+esc(code)+'">'+flag+'</span>':'')+'<div class="identity-text"><strong title="'+name+'">'+name+'</strong>'+(context?'<small title="'+context+'">'+context+'</small>':'')+'</div></div><div class="card-identity-actions"><span class="state-text">'+(online?(warnings.length?'异常':'在线'):(neverSeen?'待接入':'离线'))+'</span>'+favButton+infoButton+'</div></div>';
+ const header='<div class="card-identity"><div class="card-identity-main"><span class="status-dot '+(online?'on':'off')+'"></span>'+(flag?'<span class="country-flag" title="'+esc(code)+'">'+flag+'</span>':'')+'<div class="identity-text"><strong title="'+name+'">'+name+'</strong>'+(context?'<small title="'+context+'">'+context+'</small>':'')+'</div></div><div class="card-identity-actions"><span class="state-text">'+(online?(warnings.length?'异常':'在线'):(neverSeen?'待接入':'离线'))+'</span>'+infoButton+'</div></div>';
  const cardStart='<article role="button" tabindex="0" data-node="'+id+'" class="node dashboard-node glass-node '+(online?(warnings.length?'node-warning':''):(neverSeen?'node-pending':'node-offline'))+'" aria-label="查看 '+name+' 详情">';
  if(currentLayout==='list'){
-  const parts=[cardFieldOn('list','cpu')?'CPU '+Math.round(Number(n.cpu)||0)+'%':'',cardFieldOn('list','memory')?'内存 '+Math.round(Number(n.memory)||0)+'%':'',cardFieldOn('list','disk')?'存储 '+Math.round(Number(n.disk)||0)+'%':'',cardFieldOn('list','speed')?'↓ '+compactSpeed(n.rx_speed)+' ↑ '+compactSpeed(n.tx_speed):''].filter(Boolean);
+  const parts=[cardFieldOn('list','cpu')?'CPU '+(Number(n.cpu_cores)>0?Number(n.cpu_cores)+'C · ':'')+Math.round(Number(n.cpu)||0)+'%':'',cardFieldOn('list','memory')?'内存 '+Math.round(Number(n.memory)||0)+'%':'',cardFieldOn('list','disk')?'存储 '+Math.round(Number(n.disk)||0)+'%':'',cardFieldOn('list','speed')?'↓ '+compactSpeed(n.rx_speed)+' ↑ '+compactSpeed(n.tx_speed):''].filter(Boolean);
   const listStat=online?parts.join(' · '):'';
   return cardStart+header+(listStat?'<div class="node-list-summary">'+listStat+'</div>':'')+(cardFieldOn('list','traffic')&&has?'<div class="compact-month">'+billing.label+' '+planAmountGB(used/1000000000)+'</div>':'')+stabilityLine+alert+'</article>';
  }
@@ -733,8 +735,6 @@ async function updateDetailHistory(){if(!selectedNode||document.hidden||$('view-
 $('detail-chart-status').textContent='CPU（蓝） · 内存（紫） · 磁盘（青） · '+points.length+' 个区间';
 $('detail-traffic').textContent='接收 ↓ '+formatBytes(traffic.rx)+'　发送 ↑ '+formatBytes(traffic.tx)+'（采样估算）'}catch(e){if(ticket===detailHistorySequence){detailChartPoints=[];paintResourceChart($('detail-chart'),[],['cpu','memory','disk'],hours);$('detail-point').textContent='历史数据暂不可用';$('detail-chart-status').textContent='历史数据加载失败：'+e.message}}}
 $('nodes').addEventListener('click',e=>{
- const fav=e.target.closest('[data-fav-node]');
- if(fav){e.stopPropagation();const id=fav.dataset.favNode,node=cachedNodes.find(n=>n.name===id);if(node){fav.disabled=true;saveNodeFavorite(id,!node.favorite).catch(err=>{fav.disabled=false;alert('收藏失败：'+err.message)})}return}
  const info=e.target.closest('.node-info-trigger');
  if(info){
   e.stopPropagation();const id=info.dataset.infoNode;
@@ -744,7 +744,7 @@ $('nodes').addEventListener('click',e=>{
  const card=e.target.closest('[data-node]');if(card){hideNodeInfo();openNode(card.dataset.node)}
 });
 $('nodes').addEventListener('keydown',e=>{
- if(e.target.closest('.node-info-trigger')||e.target.closest('[data-fav-node]'))return;
+ if(e.target.closest('.node-info-trigger'))return;
  if(e.key==='Enter'||e.key===' '){const card=e.target.closest('[data-node]');if(card){e.preventDefault();hideNodeInfo();openNode(card.dataset.node)}}
 });
 $('nodes').addEventListener('pointerover',e=>{
