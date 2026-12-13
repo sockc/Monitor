@@ -657,6 +657,7 @@ document.querySelectorAll('[data-alert-mode]').forEach(button=>button.addEventLi
 }));
 function renderAlerts(items){
  lastAlertEvents=Array.isArray(items)?items:[];
+ renderOverviewNodes();
  const active=lastAlertEvents.filter(e=>!e.end).length;
  const recovered=lastAlertEvents.length-active;
  $('alert-summary').textContent=active+' 条告警中 · '+recovered+' 条已恢复';
