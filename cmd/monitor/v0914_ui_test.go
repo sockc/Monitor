@@ -18,16 +18,17 @@ func TestNodeFavoritesSurviveDatabaseReopen(t *testing.T) {
 }
 
 func TestCustomDashboardControls(t *testing.T) {
+ if strings.Contains(dashboardHTML, `data-node-filter="favorite"`) || strings.Contains(appJS, "saveNodeFavorite(") || strings.Contains(appJS, "node-favorite-trigger") { t.Error("retired favorites must not appear in the dashboard") }
  for _,id:=range []string{
-  `id="overview-alert-filter"`,`data-node-filter="all"`,`data-node-filter="favorite"`,
+  `id="overview-alert-filter"`,`data-node-filter="all"`,
   `data-node-filter="alert"`,`id="node-order-status"`,`id="card-fields-layout"`,
   `id="card-fields-options"`,`id="card-fields-reset"`,`id="card-fields-preview"`,
  } {
   if !strings.Contains(dashboardHTML,id){t.Errorf("missing dashboard control %s",id)}
  }
  for _,needle:=range []string{
-  "function cardFieldOn(", "function saveCardFields(", "function saveNodeFavorite(",
-  "function nodeHasAlert(", "function persistNodeOrder(", "const desired=homeAlertFirst?",
+  "function cardFieldOn(", "function saveCardFields(", 
+  "function nodeHasAlert(", "function persistNodeOrder(", "Number(Boolean(b.online))-Number(Boolean(a.online))",
   "data-node-action=\"up\"", "data-node-action=\"down\"",
   "dragstart", "monitor-card-fields", "localStorage.removeItem('monitor-collapsed-groups')",
   "monitor-quick-filter", "currentLayout==='compact'", "currentLayout==='list'",
@@ -35,7 +36,7 @@ func TestCustomDashboardControls(t *testing.T) {
   if !strings.Contains(appJS,needle){t.Errorf("missing JS behavior %q",needle)}
  }
  for _,needle:=range []string{
-  "node-favorite-trigger", "node-group-heading", "card-fields-options",
+  "node-group-heading", "card-fields-options",
   "--metric-count", "order-move-controls",
  }{
   if !strings.Contains(styleCSS,needle){t.Errorf("missing style %q",needle)}

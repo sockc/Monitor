@@ -33,17 +33,20 @@ func TestAgentConfigRejectsUnexpectedInput(t *testing.T){
 
 func TestWindowsInstallPlatformInDashboard(t *testing.T){
  for _,piece:=range []string{
-  `id="install-target"`,
-  `value="windows"`,
-  `value="linux"`,
+  `id="add-menu"`,
+  `data-install-platform="windows"`,
+  `data-install-platform="linux"`,
+  `data-install-platform="openwrt"`,
  }{
   if !strings.Contains(dashboardHTML,piece){t.Errorf("missing dashboard: %s",piece)}
  }
  for _,piece:=range []string{
   "function generatedInstallCommand(url,id,token,target)",
   "install-windows.ps1",
+  "install-openwrt.sh",
+  "install-release.sh",
   "-Action Install",
-  "generatedInstallCommand(url,data.name,data.token,$('install-target').value)",
+  "generatedInstallCommand(parsed.origin,data.name,data.token,target)",
  }{
   if !strings.Contains(appJS,piece){t.Errorf("missing Windows command generator: %s",piece)}
  }

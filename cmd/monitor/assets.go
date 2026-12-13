@@ -115,7 +115,7 @@ bindHistoryPoint('history-chart','history-point','history');
 bindHistoryPoint('detail-chart','detail-point','detail');
 async function drawHistory(){if(document.hidden||$('view-statistics').hidden)return;const ticket=++historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value,metricValue=$('history-metric').value;if(!name)return;try{const r=await fetch('/api/v1/history?name='+encodeURIComponent(name)+'&hours='+encodeURIComponent($('history-hours').value));if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('history-metric').value!==metricValue||$('view-statistics').hidden)return;historyChartPoints=data;historyChartCursor=-1;$('history-legend').dataset.metric=metricValue;$('history-point').textContent=data.length?'触摸或移动到曲线上查看具体数值':'当前时间段没有监控采样';paintResourceChart($('history-chart'),data,[metricValue],hours);$('history-status').textContent=data.length+' 个采样区间';drawTraffic()}catch(e){if(ticket===historyFetchSequence){historyChartPoints=[];paintResourceChart($('history-chart'),[],[metricValue],hours);$('history-point').textContent='历史数据暂不可用';$('history-status').textContent='历史数据获取失败：'+e.message}}}
 ['history-name','history-hours','history-metric'].forEach(k=>document.addEventListener('change',e=>{if(e.target.id===k){historyChartPoints=[];historyChartCursor=-1;paintResourceChart($('history-chart'),[],[$('history-metric').value],$('history-hours').value);$('history-point').textContent='正在读取历史数据…';$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren();drawHistory()}}));async function drawTraffic(){if(document.hidden||$('view-statistics').hidden)return;const ticket=historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value;if(!name)return;try{const r=await fetch('/api/v1/traffic?name='+encodeURIComponent(name)+'&hours='+(hours==='8760'?'720':hours));if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('view-statistics').hidden)return;$('traffic-summary').textContent=hours==='8760'?'365天资源趋势 · 流量仅查询最近30天':'统计范围内的采样增量';$('traffic-kpis').innerHTML=storageKPI('接收流量',formatBytes(d.rx),'下载')+storageKPI('发送流量',formatBytes(d.tx),'上传')+storageKPI('合计',formatBytes(d.rx+d.tx),'接收 + 发送');const shown=d.buckets.slice(-24),max=Math.max(1,...shown.map(b=>b.rx+b.tx));$('traffic-bars').innerHTML=shown.length?shown.map(b=>'<div class="item traffic-row"><span>'+esc(new Date(b.time*1000).toLocaleString())+'</span><div class="traffic-stack" aria-label="'+esc('接收 '+formatBytes(b.rx)+'，发送 '+formatBytes(b.tx))+'"><i style="width:'+(b.rx/max*100)+'%"></i><i style="width:'+(b.tx/max*100)+'%"></i></div><strong>'+formatBytes(b.rx+b.tx)+'</strong></div>').join(''):'<p class="muted">当前范围没有流量记录</p>'}catch(e){if(ticket===historyFetchSequence&&$('history-name').value===name){$('traffic-summary').textContent='流量查询失败：'+e.message;$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren()}}}
-function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage'){refreshStorage();loadStoragePolicy();loadWebBackups()}if(tab==='management'){loadManagementPolicy();loadAgentOperations();loadUpgradeInventory();}if(tab==='nodes'&&typeof renderNodeCosts==='function'&&cachedNodes.length)renderNodeCosts(cachedNodes)}
+function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;if(tab!=='nodes')closeAddMenu();document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage'){refreshStorage();loadStoragePolicy();loadWebBackups()}if(tab==='management'){loadManagementPolicy();loadAgentOperations();loadUpgradeInventory();}if(tab==='nodes'&&typeof renderNodeCosts==='function'&&cachedNodes.length)renderNodeCosts(cachedNodes)}
 document.querySelectorAll('.settings-tab').forEach(b=>b.addEventListener('click',()=>switchSettingsTab(b.dataset.settingsTab)));
 let addAnchor=null,addBusy=false,pendingInstall=null,addStatusTimer=0;
 function closeAddMenu(){if(addBusy)return;$('add-menu').hidden=true;if(addAnchor)addAnchor.setAttribute('aria-expanded','false')}
@@ -123,7 +123,7 @@ function toggleAddMenu(button){
  if(addBusy)return;
  if(addAnchor===button&&!$('add-menu').hidden){closeAddMenu();return}
  closeAddMenu();addAnchor=button;button.parentElement.append($('add-menu'));$('add-menu').hidden=false;button.setAttribute('aria-expanded','true');
- $('install-command').hidden=!pendingInstall;
+ $('install-command').hidden=!pendingInstall;$('finish-manual-copy').hidden=!pendingInstall;
 }
 function addFeedback(message){clearTimeout(addStatusTimer);const status=$('create-status');document.body.append(status);status.textContent=message;status.hidden=false;addStatusTimer=setTimeout(()=>{status.hidden=true},3500)}
 for(const id of ['add-node','show-add-node'])$(id).addEventListener('click',()=>toggleAddMenu($(id)));
@@ -157,6 +157,7 @@ async function installForPlatform(target){
  return pendingInstall.command
 }
 $('add-menu').addEventListener('click',async e=>{
+ if(e.target.closest('#finish-manual-copy')&&!addBusy&&pendingInstall){pendingInstall=null;$('install-command').value='';$('install-command').hidden=true;$('finish-manual-copy').hidden=true;closeAddMenu();refresh();return}
  const button=e.target.closest('[data-install-platform]');if(!button||addBusy)return;
  addBusy=true;const buttons=[...$('add-menu').querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
  try{
@@ -167,8 +168,8 @@ $('add-menu').addEventListener('click',async e=>{
   }
   const command=await commandPromise;
   try{if(copyPromise)await copyPromise;else await navigator.clipboard.writeText(command)}
-  catch(e){$('install-command').value=command;$('install-command').hidden=false;$('install-command').focus();$('install-command').select();addFeedback('自动复制失败，请手动复制；再次点击不会重复创建节点');return}
-  pendingInstall=null;$('install-command').value='';$('install-command').hidden=true;addBusy=false;closeAddMenu();addFeedback('安装命令已复制');refresh();
+  catch(e){$('install-command').value=command;$('install-command').hidden=false;$('finish-manual-copy').hidden=false;$('install-command').focus();$('install-command').select();addFeedback('自动复制失败，请手动复制；再次点击不会重复创建节点');return}
+  pendingInstall=null;$('install-command').value='';$('install-command').hidden=true;$('finish-manual-copy').hidden=true;addBusy=false;closeAddMenu();addFeedback('安装命令已复制');refresh();
  }catch(err){addFeedback('创建失败：'+err.message)}
  finally{addBusy=false;buttons.forEach(b=>b.disabled=false)}
 });
@@ -225,7 +226,7 @@ async function persistNodeOrder(){
 }
 $('node-editor-list').addEventListener('dragstart',e=>{
  const handle=e.target.closest('.node-drag-handle');if(!handle)return;
- const area=$('node-editor-list');if(area.dataset.dirty==='true'||nodeOrderSaving){e.preventDefault();$('node-order-status').textContent='请先保存节点资料，再调整排序';return}
+ const area=$('node-editor-list');if(area.dataset.dirty==='true'||area.querySelector('[data-editing=true]')||nodeOrderSaving){e.preventDefault();$('node-order-status').textContent='请先保存节点资料，再调整排序';return}
  const row=handle.closest('[data-edit-node]');if(!row)return;
  nodeDraggedID=row.dataset.editNode;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',nodeDraggedID);
 });
@@ -245,14 +246,14 @@ $('node-editor-list').addEventListener('drop',e=>{
 $('node-editor-list').addEventListener('dragend',()=>{nodeDraggedID=''});
 
 function updateNodeEditorDirty(){const area=$('node-editor-list');area.dataset.dirty=[...area.querySelectorAll('[data-edit-node]')].some(row=>row.dataset.dirty==='true')?'true':'false'}
-$('node-editor-list').addEventListener('input',e=>{if(e.target.matches('input')){const row=e.target.closest('[data-edit-node]');if(row){row.dataset.dirty='true';row.querySelector('[data-node-action=save]').hidden=false}updateNodeEditorDirty()}});
+$('node-editor-list').addEventListener('input',e=>{if(e.target.matches('input')){const row=e.target.closest('[data-edit-node]');if(row){const node=cachedNodes.find(n=>n.name===row.dataset.editNode);const dirty=!!node&&(row.querySelector('.row-display').value!==(node.display_name||'')||row.querySelector('.row-location').value!==(node.manual_location||'')||Number(row.querySelector('.row-sort').value)!==(Number(node.sort_order)||0));row.dataset.dirty=String(dirty);row.querySelector('[data-node-action=save]').hidden=!dirty}updateNodeEditorDirty()}});
 $('node-editor-list').addEventListener('click',async e=>{
  const btn=e.target.closest('button[data-node-action]');if(!btn)return;
  const row=btn.closest('[data-edit-node]');if(!row)return;
  const id=row.dataset.editNode,action=btn.dataset.nodeAction,feedback=row.querySelector('.row-feedback');
  const node=cachedNodes.find(n=>n.name===id);if(!node)return;
  if(action==='up'||action==='down'){
-  if($('node-editor-list').dataset.dirty==='true'||nodeOrderSaving){$('node-order-status').textContent='请先保存节点资料，再调整排序';return}
+  if($('node-editor-list').dataset.dirty==='true'||$('node-editor-list').querySelector('[data-editing=true]')||nodeOrderSaving){$('node-order-status').textContent='请先保存节点资料，再调整排序';return}
   const rows=[...$('node-editor-list').querySelectorAll('[data-edit-node]')],index=rows.indexOf(row),next=rows[index+(action==='up'?-1:1)];
   if(!next)return;
   if(action==='up')row.parentNode.insertBefore(row,next);else row.parentNode.insertBefore(next,row);
@@ -267,7 +268,9 @@ $('node-editor-list').addEventListener('click',async e=>{
  }
  if(action==='advanced'){showAdvancedNode(id);return}
  if(action==='save'){
-  btn.disabled=true;
+   if(btn.disabled||row.dataset.dirty!=='true')return;
+   if(!row.querySelector('.row-sort').checkValidity()){row.querySelector('.row-sort').reportValidity();return}
+   btn.disabled=true;
   const payload={name:id,display_name:row.querySelector('.row-display').value.trim(),group:node.group||'',location:row.querySelector('.row-location').value.trim(),sort_order:Number(row.querySelector('.row-sort').value),notes:node.notes||''};
   try{
    const r=await fetch('/api/v1/node-metadata',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -809,10 +812,10 @@ async function loadNodeLimits(){try{const r=await fetch('/api/v1/node-limits',{c
 function fillLimitsForm(){const name=$('limit-name').value;if(!name)return;const v=nodeLimitsCache[name]||{};$('limit-timezone').value=v.timezone||'UTC';$('limit-quota').value=v.quota_gb||0;$('limit-reset-day').value=v.reset_day||1;$('limit-expires').value=v.expires_on||''}
 $('limit-name').addEventListener('change',fillLimitsForm);
 $('node-limits-form').addEventListener('submit',async e=>{e.preventDefault();const payload={name:$('limit-name').value,timezone:$('limit-timezone').value.trim(),quota_gb:Number($('limit-quota').value),reset_day:Number($('limit-reset-day').value),expires_on:$('limit-expires').value};try{const r=await fetch('/api/v1/node-limits',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!r.ok)throw Error(await r.text());$('limit-status').textContent='已保存';await loadNodeLimits();await refreshPeriods()}catch(err){$('limit-status').textContent='保存失败：'+err.message}});
-function confirmPendingEdits(){const rows=$('node-editor-list');if(rows.dataset.dirty==='true'){if(!confirm('节点资料尚未保存，确定放弃修改吗？'))return false;rows.dataset.dirty='false'}return true}
+function confirmPendingEdits(){const rows=$('node-editor-list');if(rows.dataset.dirty==='true'){if(!confirm('节点资料尚未保存，确定放弃修改吗？'))return false;rows.dataset.dirty='false';renderNodeEditorRows(cachedNodes,true)}return true}
 window.addEventListener('beforeunload',e=>{if($('node-editor-list').dataset.dirty==='true'){e.preventDefault();e.returnValue=''}});
 let currentView='overview',overviewScrollY=0;
-function switchView(view){if(view!=='settings'&&!$('view-settings').hidden&&!confirmPendingEdits())return;if(currentView==='overview'&&view!=='overview')overviewScrollY=window.scrollY;if(view!=='overview'){closeNodeSearch();if(quickInfoNode)hideNodeInfo();}for(const el of document.querySelectorAll('.view'))el.hidden=el.id!=='view-'+view;for(const b of document.querySelectorAll('.nav-btn')){const active=b.dataset.view===view;b.classList.toggle('selected',active);b.setAttribute('aria-current',active?'page':'false')}if(view!=='statistics')historyFetchSequence++;if(view!=='detail'){detailHistorySequence++;bootStabilityTicket++;$('boot-stability-refresh').disabled=false}if(view==='statistics')drawHistory();if(view==='alerts')refreshAlertEvents();if(view==='detail')updateDetailHistory();if(view==='overview'&&currentView!=='overview')requestAnimationFrame(()=>window.scrollTo({top:overviewScrollY,behavior:'instant'}));currentView=view}
+function switchView(view){if(view!=='settings'&&!$('view-settings').hidden&&!confirmPendingEdits())return;closeAddMenu();if(currentView==='overview'&&view!=='overview')overviewScrollY=window.scrollY;if(view!=='overview'){closeNodeSearch();if(quickInfoNode)hideNodeInfo();}for(const el of document.querySelectorAll('.view'))el.hidden=el.id!=='view-'+view;for(const b of document.querySelectorAll('.nav-btn')){const active=b.dataset.view===view;b.classList.toggle('selected',active);b.setAttribute('aria-current',active?'page':'false')}if(view!=='statistics')historyFetchSequence++;if(view!=='detail'){detailHistorySequence++;bootStabilityTicket++;$('boot-stability-refresh').disabled=false}if(view==='statistics')drawHistory();if(view==='alerts')refreshAlertEvents();if(view==='detail')updateDetailHistory();if(view==='overview'&&currentView!=='overview')requestAnimationFrame(()=>window.scrollTo({top:overviewScrollY,behavior:'instant'}));currentView=view}
 document.querySelectorAll('.nav-btn').forEach(b=>b.addEventListener('click',()=>switchView(b.dataset.view)));
 async function refreshAlertEvents(){const ticket=++alertFetchSequence;try{const r=await fetch('/api/v1/alerts');if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(ticket!==alertFetchSequence)return;renderAlerts(data.events)}catch(e){if(ticket===alertFetchSequence&&!$('view-alerts').hidden)$('alert-summary').textContent='刷新失败 · 请稍后重试'}}
 switchView('overview');async function refreshPeriods(){if(trafficFetchBusy)return;trafficFetchBusy=true;const ticket=++trafficFetchSequence;try{const r=await fetch('/api/v1/traffic-summary',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(ticket!==trafficFetchSequence)return;trafficPeriods=data;renderOverviewNodes();if(selectedNode)updateDetail()}catch(e){if(ticket===trafficFetchSequence&&$('updated').textContent.includes('加载中'))$('updated').textContent='流量数据暂不可用'}finally{trafficFetchBusy=false}}
