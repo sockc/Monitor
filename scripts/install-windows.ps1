@@ -6,7 +6,7 @@ param(
  [string]$Server='',
  [string]$NodeName='',
  [string]$Token='',
- [string]$Version='v0.9.24'
+ [string]$Version='v0.9.25'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'

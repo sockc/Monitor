@@ -30,7 +30,7 @@ func TestV015DashboardInteractivity(t *testing.T) {
  for _,piece:=range []string{
   "nodeFetchBusy","trafficFetchBusy","nodeFetchSequence","nodeMutationSequence",
   "historyFetchSequence","detailHistorySequence",
-  "updateNodeEditorDirty","row.dataset.dirty='true'",
+  "updateNodeEditorDirty","row.dataset.dirty=String(dirty)","row.querySelector('[data-node-action=save]').hidden=!dirty",
   "保存失败，修改内容已保留","feedback.dataset.result='success'",
   "saveOverviewFilters","monitor-overview-filters","overviewScrollY",
   "requestAnimationFrame(()=>window.scrollTo",

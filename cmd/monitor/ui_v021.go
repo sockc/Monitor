@@ -105,7 +105,6 @@ body>header #nav-search-toggle[aria-expanded=true]{color:var(--m-accent)!importa
  width:26px!important;height:26px!important;min-width:26px!important;min-height:26px!important;max-width:26px!important;box-sizing:border-box;
  padding:0!important;margin:0!important;display:grid!important;place-items:center!important;line-height:1!important
 }
-#view-overview .glass-node .card-identity-actions .node-favorite-trigger{font-size:18px!important}
 #view-overview .glass-node .card-identity-actions .node-info-trigger{font-size:14px!important}
 #view-overview .glass-node .card-alerts span{max-width:100%;overflow-wrap:anywhere;box-sizing:border-box}
 @media(max-width:779px){
@@ -281,4 +280,55 @@ main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary
  #view-detail #detail-network #uptime-windows{grid-template-columns:repeat(2,minmax(0,1fr))!important}
  #view-detail .boot-stability-panel .boot-stability-disclosure summary{padding:11px 2px}
 }
+
+/* V0.9.25: resource values inside a fixed full-width track. */
+#view-overview .server-grid .glass-node .resource-stack{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:4px!important}
+#view-overview .glass-node .home-resource-bar{position:relative;isolation:isolate;display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0;min-height:24px;padding:3px 7px;box-sizing:border-box;border-radius:6px;overflow:hidden;background:var(--m-inset);color:var(--m-text);font-size:12px;line-height:1.3}
+#view-overview .glass-node .home-resource-bar i{position:absolute;inset:0 auto 0 0;z-index:-1;opacity:.36;border-radius:6px;background:var(--m-cpu)}
+#view-overview .glass-node .home-resource-memory .home-resource-bar i{background:var(--m-memory)}
+#view-overview .glass-node .home-resource-disk .home-resource-bar i{background:var(--m-disk)}
+#view-overview .glass-node .home-resource-bar.warm i{background:#e8a044}
+#view-overview .glass-node .home-resource-bar.critical i{background:#e35b61}
+#view-overview .glass-node .home-resource-bar span{flex:none;white-space:nowrap}
+#view-overview .glass-node .home-resource-bar b{min-width:0;text-align:right;font-size:inherit;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#view-overview .glass-node .resource-stack .home-resource{gap:1px}
+#view-overview .glass-node .resource-stack .home-sparkline{height:9px}
+#view-overview .server-grid[data-layout=compact] .glass-node .home-resource-bar{min-height:21px;font-size:11px;padding:2px 5px}
+
+/* V0.9.25: small vertical install menu anchored to the current button. */
+.add-node-anchor{position:relative;flex:none;display:inline-flex}
+.add-menu{position:absolute;right:0;top:calc(100% + 5px);z-index:45;width:184px;max-width:calc(100vw - 24px);padding:4px;border:1px solid var(--m-line);background:var(--m-surface);color:var(--m-text);border-radius:9px;box-shadow:0 8px 24px #0003;box-sizing:border-box}
+.add-menu[hidden],.add-menu textarea[hidden],.add-menu button[hidden],.add-copy-feedback[hidden]{display:none!important}
+.add-menu button{display:flex!important;align-items:center;justify-content:space-between;width:100%;min-height:36px;padding:6px 10px!important;border:0!important;background:transparent!important;color:var(--m-text)!important;border-radius:5px;text-align:left;font-size:13px}
+.add-menu button:hover,.add-menu button:focus-visible{background:var(--m-inset)!important}
+.add-menu button span{color:var(--m-muted)}
+.add-menu textarea{width:100%;box-sizing:border-box;font-size:10px}
+.add-copy-feedback{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:70;max-width:90vw;padding:8px 12px;background:var(--m-surface);color:var(--m-text);border:1px solid var(--m-line);border-radius:8px;font-size:13px;box-shadow:0 4px 20px #0003}
+
+/* Compact node summaries; edit fields only on demand. */
+#view-settings .row-edit-fields[hidden],#view-settings .row-edit-controls button[hidden]{display:none!important}
+#view-settings .node-editor-head,#view-settings .node-edit-row{grid-template-columns:minmax(0,1.4fr) minmax(90px,.8fr) minmax(0,1.4fr)!important}
+#view-settings .node-edit-row>.edit-node-identity{grid-column:1!important;grid-row:1!important;min-width:0}
+#view-settings .row-location-preview{grid-column:2;grid-row:1;min-width:0;color:var(--m-muted);font-size:12px;overflow-wrap:anywhere}
+#view-settings .node-edit-row>.node-edit-actions{grid-column:3!important;grid-row:1!important;justify-content:flex-end!important}
+#view-settings .row-edit-fields{grid-column:1/-1!important;grid-row:2;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 72px;align-items:end;gap:6px}
+#view-settings .row-edit-fields .node-edit-mobile-label{display:block}
+#view-settings .row-edit-controls{grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px}
+#view-settings .node-edit-row>.row-feedback{grid-column:1/-1!important}
+@media(max-width:780px){
+ #view-settings .node-edit-row{grid-template-columns:minmax(0,1fr) auto!important}
+ #view-settings .node-edit-row>.edit-node-identity{grid-column:1/-1!important}
+ #view-settings .row-location-preview{grid-column:1/-1;grid-row:2}
+ #view-settings .node-edit-row>.node-edit-actions{grid-column:1/-1!important;grid-row:3!important;display:flex!important;justify-content:flex-start!important;flex-wrap:wrap}
+ #view-settings .node-edit-row>.row-edit-fields{grid-row:4;grid-template-columns:minmax(0,1fr) 72px}
+ #view-settings .row-edit-fields label:has(.row-display){grid-column:1/-1}
+ #view-settings .row-edit-fields label:has(.row-location){grid-column:1}
+ #view-settings .row-edit-fields label:has(.row-sort){grid-column:2}
+}
+
+/* Native dialog: detailed settings never scroll the node list away. */
+#view-settings .metadata-dialog{box-sizing:border-box;width:min(760px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--m-line);border-radius:13px;background:var(--m-surface);color:var(--m-text);overflow:auto;box-shadow:0 16px 50px #0005}
+#view-settings .metadata-dialog::backdrop{background:#0007}
+#view-settings .metadata-dialog .settings-card{margin:0!important;border:0!important;box-shadow:none!important}
+#view-settings .metadata-dialog:not([open]){display:none!important}
 `
