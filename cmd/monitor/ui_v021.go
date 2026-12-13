@@ -304,4 +304,25 @@ main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary
 .add-menu button span{color:var(--m-muted)}
 .add-menu textarea{width:100%;box-sizing:border-box;font-size:10px}
 .add-copy-feedback{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:70;max-width:90vw;padding:8px 12px;background:var(--m-surface);color:var(--m-text);border:1px solid var(--m-line);border-radius:8px;font-size:13px;box-shadow:0 4px 20px #0003}
+
+/* Compact node summaries; edit fields only on demand. */
+#view-settings .row-edit-fields[hidden],#view-settings .row-edit-controls button[hidden]{display:none!important}
+#view-settings .node-editor-head,#view-settings .node-edit-row{grid-template-columns:minmax(0,1.4fr) minmax(90px,.8fr) minmax(0,1.4fr)!important}
+#view-settings .node-edit-row>.edit-node-identity{grid-column:1!important;grid-row:1!important;min-width:0}
+#view-settings .row-location-preview{grid-column:2;grid-row:1;min-width:0;color:var(--m-muted);font-size:12px;overflow-wrap:anywhere}
+#view-settings .node-edit-row>.node-edit-actions{grid-column:3!important;grid-row:1!important;justify-content:flex-end!important}
+#view-settings .row-edit-fields{grid-column:1/-1!important;grid-row:2;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 72px;align-items:end;gap:6px}
+#view-settings .row-edit-fields .node-edit-mobile-label{display:block}
+#view-settings .row-edit-controls{grid-column:1/-1;display:flex;justify-content:flex-end;gap:6px}
+#view-settings .node-edit-row>.row-feedback{grid-column:1/-1!important}
+@media(max-width:780px){
+ #view-settings .node-edit-row{grid-template-columns:minmax(0,1fr) auto!important}
+ #view-settings .node-edit-row>.edit-node-identity{grid-column:1/-1!important}
+ #view-settings .row-location-preview{grid-column:1/-1;grid-row:2}
+ #view-settings .node-edit-row>.node-edit-actions{grid-column:1/-1!important;grid-row:3!important;display:flex!important;justify-content:flex-start!important;flex-wrap:wrap}
+ #view-settings .node-edit-row>.row-edit-fields{grid-row:4;grid-template-columns:minmax(0,1fr) 72px}
+ #view-settings .row-edit-fields label:has(.row-display){grid-column:1/-1}
+ #view-settings .row-edit-fields label:has(.row-location){grid-column:1}
+ #view-settings .row-edit-fields label:has(.row-sort){grid-column:2}
+}
 `

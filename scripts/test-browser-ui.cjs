@@ -211,18 +211,19 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
    assert.equal(await page.locator('#node-editor-list .node-maintenance,#node-editor-list .node-edit-toggle').count(),0);
    const failures=await page.locator('#node-editor-list .node-edit-row').evaluateAll(rows=>rows.flatMap(row=>{
     const problems=[],bounds=row.getBoundingClientRect(),buttons=[...row.querySelectorAll('.node-edit-actions button')];
-    if(buttons.map(b=>b.dataset.nodeAction).join(',')!=='save,advanced,rebind,delete')problems.push('missing direct actions');
+    if(buttons.map(b=>b.dataset.nodeAction).join(',')!=='edit,advanced,rebind,delete')problems.push('missing direct actions');
     const rects=buttons.map(b=>b.getBoundingClientRect());
     rects.forEach((r,i)=>{if(r.height<(innerWidth<780?39:33)||r.left<bounds.left-1||r.right>bounds.right+1||r.width<=0)problems.push('clipped or hidden action '+i);
      for(let j=i+1;j<rects.length;j++){const q=rects[j];if(Math.min(r.right,q.right)-Math.max(r.left,q.left)>1&&Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top)>1)problems.push('overlapping actions')}});
-    const sort=row.querySelector('.row-sort').getBoundingClientRect();if(sort.width<35||sort.width>80||!sort.height)problems.push('sort width '+sort.width);
-    for(const field of row.querySelectorAll('input'))if(!field.getBoundingClientRect().height)problems.push('hidden input');
+    if(!row.querySelector('.row-edit-fields').hidden)problems.push('editor unexpectedly expanded');
+
     return problems.map(p=>row.dataset.editNode+' '+p)
    }));assert.deepEqual(failures,[],label+' node editor '+theme+' '+failures.join('; '));
    await checkOverflow('node editor '+theme);
    await page.screenshot({path:path.join(out,label+'-node-editor-'+theme+'.png'),fullPage:true});
   }
   const direct=page.locator('#node-editor-list [data-edit-node="n-online"]');
+  await direct.locator('[data-node-action="edit"]').click();assert.equal(await direct.locator('.row-display').isVisible(),true);await direct.locator('.row-display').fill('changed');assert.equal(await direct.locator('[data-node-action="save"]').isVisible(),true);await direct.locator('[data-node-action="cancel"]').click();assert.equal(await direct.locator('.row-display').isVisible(),false);
   await click('#show-add-node');assert.equal(await page.locator('#add-menu').isVisible(),true);assert.equal(await page.locator('#add-menu [data-install-platform]').count(),3);await page.keyboard.press('Escape');assert.equal(await page.locator('#add-menu').isVisible(),false);
   await direct.locator('[data-node-action="advanced"]').click();assert.equal(await page.locator('#metadata-advanced').isVisible(),true);await click('#metadata-advanced-close');
   const beforeMaintenance=requests.filter(r=>/node-rebind|node-manage/.test(r)).length;

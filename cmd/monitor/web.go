@@ -82,8 +82,8 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
     <div class="settings-pane-heading"><div><h2>节点管理</h2><p class="muted">维护名称、位置和备注，或生成新的 Agent 安装命令</p></div><div class="add-node-anchor"><button type="button" id="show-add-node" aria-expanded="false" aria-controls="add-menu" class="primary-btn">＋ 添加节点</button></div></div>
     <section class="settings-card"><div class="settings-card-heading"><h3>费用汇总</h3><p class="muted">按原币种分别显示月均与年化经常性费用；一次性费用独立统计，不换算汇率。</p></div><div id="node-cost-summary" class="detail-data-grid"></div></section>
     <section class="settings-card"><div class="settings-card-heading"><h3>编辑节点</h3><p class="muted">可拖动排序（电脑）或点击上下箭头（手机），自动同步；编辑名称、位置等资料仍需单独保存。</p></div>
-     <div class="node-editor-head" aria-hidden="true"><span>节点 / 状态</span><span>首页显示名称</span><span>位置（可留空）</span><span>顺序</span><span>操作</span></div>
-     <p class="field-hint">拖动左侧手柄调整排列，或使用 ↑ ↓。排序会同步到所有设备。</p><div id="node-order-status" class="form-feedback" role="status"></div>
+     <div class="node-editor-head" aria-hidden="true"><span>节点 / 状态</span><span>位置</span><span>操作</span></div>
+     <div id="node-order-status" class="form-feedback" role="status"></div>
      <div id="node-editor-list" class="node-editor-list"><p class="field-hint">正在读取节点…</p></div>
     </section>
     <section class="settings-card" id="metadata-advanced" hidden><div class="settings-card-heading"><div><h3>完整配置</h3><p class="muted">修改套餐、国旗、线路和到期信息；这些设置不会影响 Agent 在线</p></div><button type="button" id="metadata-advanced-close" class="subtle-btn">收起</button></div>

@@ -125,7 +125,7 @@ function toggleAddMenu(button){
  closeAddMenu();addAnchor=button;button.parentElement.append($('add-menu'));$('add-menu').hidden=false;button.setAttribute('aria-expanded','true');
  $('install-command').hidden=!pendingInstall;
 }
-function addFeedback(message){clearTimeout(addStatusTimer);const status=$('create-status');status.textContent=message;status.hidden=false;addStatusTimer=setTimeout(()=>{status.hidden=true},3500)}
+function addFeedback(message){clearTimeout(addStatusTimer);const status=$('create-status');document.body.append(status);status.textContent=message;status.hidden=false;addStatusTimer=setTimeout(()=>{status.hidden=true},3500)}
 for(const id of ['add-node','show-add-node'])$(id).addEventListener('click',()=>toggleAddMenu($(id)));
 document.addEventListener('click',e=>{if(!e.target.closest('.add-node-anchor')&&!e.target.closest('#add-menu'))closeAddMenu()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('add-menu').hidden){closeAddMenu();if(addAnchor&&addAnchor.offsetParent)addAnchor.focus()}});
@@ -176,20 +176,22 @@ $('add-menu').addEventListener('click',async e=>{
 function renderNodeEditorRows(nodes,force=false){
  const area=$('node-editor-list');
  if(!area)return;
- const signature=nodes.map(n=>[n.name,n.display_name,n.group,n.manual_location,n.sort_order,n.online,n.agent_version,n.os,n.arch].join('|')).join('\\n');
+ const signature=nodes.map(n=>[n.name,n.display_name,n.group,n.manual_location,n.location,n.sort_order,n.online,n.agent_version,n.os,n.arch].join('|')).join('\\n');
  if(!force&&signature===editorSignature)return;
- if(!force&&(area.contains(document.activeElement)||area.dataset.dirty==='true'))return;
+ if(!force&&(area.contains(document.activeElement)||area.dataset.dirty==='true'||area.querySelector('[data-editing=true]')))return;
  editorSignature=signature;
  if(!nodes.length){area.innerHTML='<p class="field-hint">暂无节点，请点击右上角「添加节点」自动生成。</p>';return}
  area.innerHTML=nodes.map(n=>{
   const id=esc(n.name),label=esc(n.display_name||n.name),loc=esc(n.manual_location||'');
   return '<div class="node-edit-row" data-edit-node="'+id+'">'+
    '<div class="edit-node-identity"><span class="order-move-controls"><button type="button" class="node-drag-handle" draggable="true" title="拖动调整服务器顺序" aria-label="拖动 '+label+' 排序">⠿</button><button type="button" data-node-action="up" class="node-move" title="上移" aria-label="将 '+label+' 上移">↑</button><button type="button" data-node-action="down" class="node-move" title="下移" aria-label="将 '+label+' 下移">↓</button></span><span class="edit-node-state '+(n.online?'on':'off')+'"></span><span class="edit-node-label"><strong>'+label+'</strong><small title="固定节点 ID">ID: '+id+'</small><small>'+esc([n.os,n.arch,n.agent_version].filter(Boolean).join(' · ')||'等待 Agent 上报')+'</small></span></div>'+
+   '<span class="row-location-preview">'+esc(n.location||'自动 IP 位置')+'</span><div class="row-edit-fields" hidden>'+ 
    '<label><span class="node-edit-mobile-label">首页名称</span><input class="row-display" maxlength="60" placeholder="首页显示名称" aria-label="'+id+' 的首页名称" value="'+esc(n.display_name||'')+'"></label>'+
    '<label><span class="node-edit-mobile-label">位置</span><input class="row-location" maxlength="80" placeholder="自动 IP 位置" aria-label="'+id+' 的手动位置" value="'+loc+'"></label>'+
    '<label><span class="node-edit-mobile-label">排序</span><input class="row-sort" type="number" min="0" max="9999" step="1" aria-label="'+id+' 的首页顺序" title="1 最靠前；0 使用默认名称排序" value="'+(Number(n.sort_order)||0)+'"></label>'+
    
-   '<div class="node-edit-actions"><button type="button" data-node-action="save" class="primary-btn">保存</button><button type="button" data-node-action="advanced" class="subtle-btn">详细配置</button><button type="button" data-node-action="rebind" class="subtle-btn">重新连接</button><button type="button" data-node-action="delete" class="danger-btn">删除节点</button></div>'+
+   '<div class="row-edit-controls"><button type="button" data-node-action="save" class="primary-btn" hidden>保存</button><button type="button" data-node-action="cancel" class="subtle-btn">取消</button></div></div>'+
+   '<div class="node-edit-actions"><button type="button" data-node-action="edit" class="subtle-btn">编辑</button><button type="button" data-node-action="advanced" class="subtle-btn">详细配置</button><button type="button" data-node-action="rebind" class="subtle-btn">重新连接</button><button type="button" data-node-action="delete" class="danger-btn">删除节点</button></div>'+
    '<div class="row-feedback" aria-live="polite"></div></div>'
  }).join('')
 }
@@ -243,7 +245,7 @@ $('node-editor-list').addEventListener('drop',e=>{
 $('node-editor-list').addEventListener('dragend',()=>{nodeDraggedID=''});
 
 function updateNodeEditorDirty(){const area=$('node-editor-list');area.dataset.dirty=[...area.querySelectorAll('[data-edit-node]')].some(row=>row.dataset.dirty==='true')?'true':'false'}
-$('node-editor-list').addEventListener('input',e=>{if(e.target.matches('input')){const row=e.target.closest('[data-edit-node]');if(row)row.dataset.dirty='true';updateNodeEditorDirty()}});
+$('node-editor-list').addEventListener('input',e=>{if(e.target.matches('input')){const row=e.target.closest('[data-edit-node]');if(row){row.dataset.dirty='true';row.querySelector('[data-node-action=save]').hidden=false}updateNodeEditorDirty()}});
 $('node-editor-list').addEventListener('click',async e=>{
  const btn=e.target.closest('button[data-node-action]');if(!btn)return;
  const row=btn.closest('[data-edit-node]');if(!row)return;
@@ -256,6 +258,13 @@ $('node-editor-list').addEventListener('click',async e=>{
   if(action==='up')row.parentNode.insertBefore(row,next);else row.parentNode.insertBefore(next,row);
   persistNodeOrder();return
  }
+ if(action==='edit'){
+  if(nodeOrderSaving)return;row.dataset.editing='true';row.querySelector('.row-edit-fields').hidden=false;row.querySelector('.row-display').focus();return
+ }
+ if(action==='cancel'){
+  row.querySelector('.row-display').value=node.display_name||'';row.querySelector('.row-location').value=node.manual_location||'';row.querySelector('.row-sort').value=Number(node.sort_order)||0;
+  row.dataset.dirty='false';row.dataset.editing='false';row.querySelector('.row-edit-fields').hidden=true;row.querySelector('[data-node-action=save]').hidden=true;feedback.textContent='';updateNodeEditorDirty();return
+ }
  if(action==='advanced'){showAdvancedNode(id);return}
  if(action==='save'){
   btn.disabled=true;
@@ -266,7 +275,7 @@ $('node-editor-list').addEventListener('click',async e=>{
    nodeMutationSequence++;
    Object.assign(node,{display_name:payload.display_name,group:payload.group,manual_location:payload.location,location:payload.location||node.auto_location||'',sort_order:payload.sort_order});
    const label=row.querySelector('.edit-node-identity strong');if(label)label.textContent=payload.display_name||node.hostname||id;
-   row.dataset.dirty='false';updateNodeEditorDirty();
+   row.dataset.dirty='false';row.dataset.editing='false';row.querySelector('.row-edit-fields').hidden=true;btn.hidden=true;row.querySelector('.row-location-preview').textContent=node.location||'自动 IP 位置';updateNodeEditorDirty();
    feedback.textContent='✓ 已保存至服务器';feedback.dataset.result='success';
    cachedNodes.sort(nodeOrder);prevNames='';renderOverviewNodes();
    if($('node-editor-list').dataset.dirty!=='true')refresh()
