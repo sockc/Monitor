@@ -20,8 +20,8 @@ func TestNodeFavoritesSurviveDatabaseReopen(t *testing.T) {
 func TestCustomDashboardControls(t *testing.T) {
  if strings.Contains(dashboardHTML, `data-node-filter="favorite"`) || strings.Contains(appJS, "saveNodeFavorite(") || strings.Contains(appJS, "node-favorite-trigger") { t.Error("retired favorites must not appear in the dashboard") }
  for _,id:=range []string{
-  `id="overview-alert-filter"`,`data-node-filter="all"`,
-  `data-node-filter="alert"`,`id="node-order-status"`,`id="card-fields-layout"`,
+  `data-summary-filter="all"`,`data-summary-filter="online"`,`data-summary-filter="offline"`,
+  `data-summary-filter="alert"`,`id="node-order-status"`,`id="card-fields-layout"`,
   `id="card-fields-options"`,`id="card-fields-reset"`,`id="card-fields-preview"`,
  } {
   if !strings.Contains(dashboardHTML,id){t.Errorf("missing dashboard control %s",id)}

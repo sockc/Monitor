@@ -79,10 +79,10 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
    await checkOverflow('overview '+theme);
    await page.screenshot({path:path.join(out,label+'-overview-'+theme+'.png'),fullPage:true});
   }
-  await click('[data-node-filter="online"]');await count(2);
-  await click('[data-node-filter="offline"]');await count(1);
+  await click('[data-summary-filter="online"]');await count(2);
+  await click('[data-summary-filter="offline"]');await count(1);
   await page.reload();await count(1);
-  await click('[data-node-filter="all"]');await count(4);
+  await click('[data-summary-filter="all"]');await count(4);
   const assertCardHeader=async()=>{
    const failures=await page.locator('#nodes [data-node]').evaluateAll(cards=>{
     const failures=[];const overlap=(a,b)=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>.75&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>.75;
@@ -109,6 +109,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
      const sections=[...card.children].map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0).sort((a,b)=>a.top-b.top);
      for(let i=1;i<sections.length;i++)if(sections[i].top-sections[i-1].bottom>16)failures.push(card.dataset.node+' excess section gap '+(sections[i].top-sections[i-1].bottom));
      if(sections.length&&rect.bottom-sections.at(-1).bottom>18)failures.push(card.dataset.node+' excess bottom space');
+     const stack=card.querySelector('.resource-stack');if(stack){const sr=stack.getBoundingClientRect(),padding=parseFloat(style.paddingLeft)+parseFloat(style.paddingRight),bars=[...stack.querySelectorAll('.home-resource-bar')];if(sr.width<rect.width-padding-4)failures.push(card.dataset.node+' resource stack not full width '+sr.width+'/'+rect.width);for(let i=0;i<bars.length;i++){const r=bars[i].getBoundingClientRect();if(r.width<sr.width-2||r.height>46||r.height<20||bars[i].scrollWidth>bars[i].clientWidth+2)failures.push(card.dataset.node+' invalid resource bar geometry '+r.width+'x'+r.height);if(i&&r.top<bars[i-1].getBoundingClientRect().bottom)failures.push(card.dataset.node+' resource bars not stacked vertically');const q=bars[i].querySelector('.resource-quantity');if(q&&q.scrollWidth>q.clientWidth+2)failures.push(card.dataset.node+' resource capacity clipped')}}
      const meta=card.querySelector('.card-network-meta');if(meta&&!meta.children.length)failures.push(card.dataset.node+' empty network wrapper');
     }return failures
    });assert.deepEqual(problems,[],label+' card density '+problems.join('; '));
@@ -165,8 +166,8 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await click('#nav-search-toggle');await page.locator('#node-search').fill('路由器');await count(1);await click('#nav-search-close');await count(4);
   await click('[data-view="statistics"]');await click('#nav-search-toggle');assert.equal(await page.locator('#view-overview').isVisible(),true);await click('#nav-search-close');await count(4);
   await click('[data-summary-filter="online"]');await count(2);await click('[data-summary-filter="all"]');await count(4);
-  assert.match(await page.locator('#overview-ratio').innerText(),/50.0%/);
-  await page.waitForFunction(()=>document.getElementById('overview-month').textContent==='144 GB');
+  assert.equal(await page.locator('#overview-ratio,.overview-quick-filters,[data-node-filter]').count(),0);assert.equal(await page.locator('[data-summary-filter]').count(),4);await page.waitForFunction(()=>document.getElementById('alert-count').textContent==='1');await click('[data-summary-filter="alert"]');await count(1);await click('[data-summary-filter="all"]');await count(4);
+  await page.waitForFunction(()=>document.getElementById('overview-month').textContent==='144 GB');assert.equal(await page.locator('.dashboard-toolbar-actions .overview-network-strip + .add-node-anchor').count(),1);await checkOverflow('consolidated overview toolbar');
   await page.evaluate(()=>{sessionStorage.setItem('monitor-overview-filters',JSON.stringify({search:'not-found',group:'obsolete'}))});await page.reload();await count(4);assert.equal(await page.locator('#node-search').isVisible(),false);
   await click('[data-view="settings"]');await click('[data-settings-tab="appearance"]');await page.locator('#home-alert-first').check();await click('[data-view="overview"]');assert.equal(await page.locator('#nodes [data-node]').first().getAttribute('data-node'),'n-online');
   await click('[data-view="settings"]');await click('[data-settings-tab="appearance"]');await page.locator('#home-alert-first').uncheck();await click('[data-view="overview"]');await assertFlat();

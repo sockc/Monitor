@@ -5,22 +5,21 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
  <div class="overview-headline">
   <div class="page-heading dashboard-heading"><div><h1>服务器概览</h1><p id="overview-hint" class="muted">节点实时状态与资源使用</p></div><div class="dashboard-updated"><span class="refresh-dot" aria-hidden="true"></span><span id="updated">加载中</span><button type="button" class="overview-refresh" id="overview-refresh" aria-label="立即刷新" title="立即刷新">↻</button></div></div>
   <div class="stats summary-strip" aria-label="节点状态汇总">
-   <div class="summary-action" role="button" tabindex="0" data-summary-filter="all" aria-label="筛选总节点" aria-pressed="false"><span class="summary-icon">▣</span><div><small>总节点</small><strong id="total">—</strong></div></div>
-   <div class="summary-action" role="button" tabindex="0" data-summary-filter="online" aria-label="筛选在线节点" aria-pressed="false"><span class="summary-icon">●</span><div><small>在线节点</small><strong id="online">—</strong></div></div>
-   <div class="summary-action" role="button" tabindex="0" data-summary-filter="offline" aria-label="筛选离线节点" aria-pressed="false"><span class="summary-icon">◌</span><div><small>离线节点</small><strong id="offline">—</strong></div></div>
-   <div><span class="summary-icon">◇</span><div><small>当前告警</small><strong id="alert-count">—</strong><button type="button" id="overview-alert-filter" class="alert-filter-shortcut" title="筛选有异常的服务器">查看</button></div></div>
+   <div class="summary-action" role="button" tabindex="0" data-summary-filter="all" aria-label="筛选总节点" aria-pressed="false"><span class="summary-icon">▣</span><div><small>全部</small><strong id="total">—</strong></div></div>
+   <div class="summary-action" role="button" tabindex="0" data-summary-filter="online" aria-label="筛选在线节点" aria-pressed="false"><span class="summary-icon">●</span><div><small>在线</small><strong id="online">—</strong></div></div>
+   <div class="summary-action" role="button" tabindex="0" data-summary-filter="offline" aria-label="筛选离线节点" aria-pressed="false"><span class="summary-icon">◌</span><div><small>离线</small><strong id="offline">—</strong></div></div>
+   <div class="summary-action" role="button" tabindex="0" data-summary-filter="alert" aria-label="筛选异常节点" aria-pressed="false"><span class="summary-icon">◇</span><div><small>异常</small><strong id="alert-count">—</strong></div></div>
   </div>
  </div>
- <div class="overview-network-strip" aria-label="全局网络汇总"><div><span>↓ 实时下载</span><strong id="overview-rx">—</strong></div><div><span>↑ 实时上传</span><strong id="overview-tx">—</strong></div><div title="各节点按配置时区统计的自然月采样流量之和；不受套餐重置日影响；共享链路可能重复计算"><span>本月节点流量合计</span><strong id="overview-month">—</strong><small id="overview-month-coverage">等待流量数据</small></div><div class="overview-online-ratio"><span>节点在线比例</span><strong id="overview-ratio">—</strong><span class="overview-ratio-track"><i id="overview-ratio-fill"></i></span></div></div>
  <div class="dashboard-toolbar">
   <div class="dashboard-toolbar-head">
    <div class="toolbar-label"><h3>服务器列表</h3><span id="node-visible-count" class="muted">—</span></div>
    <div class="dashboard-toolbar-actions">
+    <div class="overview-network-strip" aria-label="全局网络汇总"><div><span>↓ 实时下载</span><strong id="overview-rx">—</strong></div><div><span>↑ 实时上传</span><strong id="overview-tx">—</strong></div><div title="各节点按配置时区统计的自然月采样流量之和；不受套餐重置日影响；共享链路可能重复计算"><span>本月节点流量合计</span><strong id="overview-month">—</strong><small id="overview-month-coverage">等待流量数据</small></div></div>
     <div class="add-node-anchor"><button type="button" class="primary-btn" id="add-node" aria-expanded="false" aria-controls="add-menu">＋ 添加</button></div>
     <div class="layout-switch" role="group" aria-label="服务器显示方式"><button type="button" class="layout-button" data-layout="cards">标准</button><button type="button" class="layout-button active" data-layout="compact">紧凑</button><button type="button" class="layout-button" data-layout="list">列表</button><select id="mobile-layout-select" aria-label="服务器显示方式"><option value="cards">标准</option><option value="compact" selected>紧凑</option><option value="list">列表</option></select></div>
    </div>
   </div>
-  <div class="overview-quick-filters" role="group" aria-label="节点快捷筛选"><button type="button" class="selected" data-node-filter="all" aria-pressed="true">全部</button><button type="button" data-node-filter="online" aria-pressed="false">在线</button><button type="button" data-node-filter="offline" aria-pressed="false">离线</button><button type="button" data-node-filter="alert" aria-pressed="false">异常</button></div>
  </div>
  <section id="nodes" aria-label="服务器列表"></section>
  <div id="node-info-backdrop" class="node-info-backdrop" hidden></div><div id="node-quick-info" class="node-quick-info" role="region" aria-label="机器基本信息" hidden></div>
