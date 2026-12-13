@@ -30,6 +30,8 @@ type config struct {
  Name string `json:"name"`
  Token string `json:"token"`
  Interval int `json:"interval_seconds"`
+ WANDevice string `json:"wan_device,omitempty"`
+ LANDevice string `json:"lan_device,omitempty"`
 }
 type sample struct {
  Name string `json:"name"`
@@ -47,6 +49,10 @@ type sample struct {
  WANInterface string `json:"wan_interface,omitempty"`
  WAN6Interface string `json:"wan6_interface,omitempty"`
  OverlayFree uint64 `json:"overlay_free,omitempty"`
+ WANUptime *uint64 `json:"wan_uptime,omitempty"`
+ LANNeighbors *uint64 `json:"lan_neighbors,omitempty"`
+ ConntrackCount *uint64 `json:"conntrack_count,omitempty"`
+ ConntrackMax *uint64 `json:"conntrack_max,omitempty"`
  CPUCores int `json:"cpu_cores"`
  CPU float64 `json:"cpu"`
  Memory float64 `json:"memory"`
@@ -76,11 +82,11 @@ func memInfo()map[string]uint64 {
  m:=map[string]uint64{};f,e:=os.Open("/proc/meminfo");if e!=nil{return m};defer f.Close()
  sc:=bufio.NewScanner(f);for sc.Scan(){x:=strings.Fields(sc.Text());if len(x)<2{continue};n,_:=strconv.ParseUint(x[1],10,64);m[strings.TrimSuffix(x[0],":")]=n*1024};return m
 }
-func networkBytes(iface string)(uint64,uint64){
- if iface==""{return 0,0}
- b,e:=os.ReadFile("/proc/net/dev");if e!=nil{return 0,0}
- for _,line:=range strings.Split(string(b),"\n"){a:=strings.SplitN(line,":",2);if len(a)!=2||strings.TrimSpace(a[0])!=iface{continue};v:=strings.Fields(a[1]);if len(v)<16{return 0,0};rx,_:=strconv.ParseUint(v[0],10,64);tx,_:=strconv.ParseUint(v[8],10,64);return rx,tx}
- return 0,0
+func networkBytes(iface string)(uint64,uint64,bool){
+ if iface==""{return 0,0,false}
+ b,e:=os.ReadFile("/proc/net/dev");if e!=nil{return 0,0,false}
+ for _,line:=range strings.Split(string(b),"\n"){a:=strings.SplitN(line,":",2);if len(a)!=2||strings.TrimSpace(a[0])!=iface{continue};v:=strings.Fields(a[1]);if len(v)<16{return 0,0,false};rx,e1:=strconv.ParseUint(v[0],10,64);tx,e2:=strconv.ParseUint(v[8],10,64);return rx,tx,e1==nil&&e2==nil}
+ return 0,0,false
 }
 func operatingSystem()string {
  b,e:=os.ReadFile("/etc/openwrt_release");if e!=nil{return "OpenWrt"}
@@ -95,9 +101,10 @@ func collect(name string,prev cpuStat)(sample,cpuStat){
  var st syscall.Statfs_t
  if syscall.Statfs("/overlay",&st)!=nil{_ = syscall.Statfs("/",&st)}
  if st.Blocks>0{size:=uint64(st.Bsize);s.DiskTotal=uint64(st.Blocks)*size;free:=uint64(st.Bavail)*size;if free>s.DiskTotal{free=s.DiskTotal};s.DiskUsed=s.DiskTotal-free;s.Disk=percent(s.DiskUsed,s.DiskTotal)}
- device,wan6:=network.get()
- s.WANInterface=device;s.WAN6Interface=wan6
- s.RxBytes,s.TxBytes=networkBytes(device)
+ device,wan6,uptime:=network.get()
+ s.WANInterface=device;s.WAN6Interface=wan6;s.WANUptime=uptime
+ rx,tx,ok:=networkBytes(device);if ok{s.RxBytes=rx;s.TxBytes=tx}else{s.WANInterface="unavailable";s.WANUptime=nil;network.invalidate()}
+ s.LANNeighbors=lanNeighborCount(network.lan);s.ConntrackCount=readCounter("/proc/sys/net/netfilter/nf_conntrack_count");s.ConntrackMax=readCounter("/proc/sys/net/netfilter/nf_conntrack_max")
  s.TemperatureC=cpuThermal()
  if s.DiskTotal>=s.DiskUsed{s.OverlayFree=s.DiskTotal-s.DiskUsed}
  if b,e:=os.ReadFile("/proc/uptime");e==nil{p:=strings.Fields(string(b));if len(p)>0{v,_:=strconv.ParseFloat(p[0],64);s.Uptime=uint64(v)}}
@@ -111,6 +118,7 @@ func readConfig(path string)(config,error) {
  e=json.NewDecoder(io.LimitReader(f,8192)).Decode(&c);if e!=nil{return c,e}
  if !strings.HasPrefix(c.Server,"https://"){return c,errors.New("server URL must use https")}
  if c.Token==""||strings.TrimSpace(c.Name)==""{return c,errors.New("name and token required")}
+ if c.WANDevice!=""&&!validNetworkDevice(c.WANDevice){return c,errors.New("invalid wan_device")};if c.LANDevice==""{c.LANDevice="br-lan"};if !validNetworkDevice(c.LANDevice){return c,errors.New("invalid lan_device")}
  if c.Interval==0{c.Interval=10};if c.Interval<5||c.Interval>300{return c,errors.New("interval_seconds must be 5..300")}
  return c,nil
 }
@@ -132,6 +140,7 @@ func main(){
  if *showVersion{fmt.Println(version);return}
  c,e:=readConfig(*file);if e!=nil{log.Fatal(e)}
  if *checkConfig{fmt.Println("configuration valid");return}
+ network.override=c.WANDevice;network.lan=c.LANDevice
  client:=&http.Client{Timeout:10*time.Second}
  prev:=readCPU()
  qualitySampler:=&netprobe.Sampler{}

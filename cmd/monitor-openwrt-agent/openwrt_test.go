@@ -26,3 +26,9 @@ func TestTemperatureParsing(t *testing.T){
   {"53456\n",53.456,true},{"42",42,true},{"-10",-10,false},{"400000",400,false},{"bad",0,false},
  } {v,ok:=parseTemp(tt.raw);if ok!=tt.valid||(ok&&v!=tt.want){t.Errorf("input=%q got=%v %v",tt.raw,v,ok)}}
 }
+
+func TestLANNeighborCount(t *testing.T){
+ raw:="IP address HW type Flags HW address Mask Device\n192.168.1.2 0x1 0x2 aa:bb:cc:dd:ee:ff * br-lan\n192.168.1.3 0x1 0x2 aa:bb:cc:dd:ee:ff * br-lan\n192.168.1.4 0x1 0x0 00:00:00:00:00:00 * br-lan\n192.168.2.2 0x1 0x2 11:22:33:44:55:66 * eth1\n"
+ if n:=countLANNeighbors(raw,"br-lan");n!=1{t.Fatalf("neighbors=%d",n)}
+ for _,name:=range []string{".","..","unavailable","lo","../x"}{if validNetworkDevice(name){t.Errorf("invalid device accepted %q",name)}}
+}
