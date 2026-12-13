@@ -331,4 +331,33 @@ main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary
 #view-settings .metadata-dialog::backdrop{background:#0007}
 #view-settings .metadata-dialog .settings-card{margin:0!important;border:0!important;box-shadow:none!important}
 #view-settings .metadata-dialog:not([open]){display:none!important}
+
+/* V0.9.26: one filter/count strip, toolbar traffic, isolated full-width resource rows. */
+#view-overview .server-grid .glass-node>.resource-stack{display:flex!important;flex-direction:column!important;align-items:stretch!important;align-self:stretch!important;gap:4px!important;width:100%!important;min-width:0!important;margin:0!important;box-sizing:border-box}
+#view-overview .server-grid .glass-node>.resource-stack>.home-resource{display:flex!important;flex-direction:column!important;align-items:stretch!important;width:100%!important;min-width:0!important;gap:1px}
+#view-overview .server-grid .glass-node .home-resource-bar{width:100%!important;min-width:0;min-height:24px;height:auto;flex:none;box-sizing:border-box}
+#view-overview .glass-node .home-resource-bar b{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:0 6px;min-width:0;line-height:1.3;overflow-wrap:normal;word-break:normal}
+#view-overview .glass-node .home-resource-bar .resource-label,#view-overview .glass-node .home-resource-bar .resource-percent{white-space:nowrap;flex:none}
+#view-overview .glass-node .home-resource-bar .resource-quantity{white-space:nowrap;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#view-overview .server-grid[data-layout=compact] .glass-node .home-resource-bar{min-height:22px}
+#view-overview .overview-headline .summary-strip{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:5px!important;margin:0!important}
+#view-overview .overview-headline .summary-strip>div{min-height:34px!important;padding:5px 8px!important;justify-content:center;gap:4px!important;border-radius:8px!important}
+#view-overview .overview-headline .summary-strip .summary-icon{display:none!important}
+#view-overview .overview-headline .summary-strip>div>div{display:flex!important;align-items:center;justify-content:center;gap:6px!important}
+#view-overview .overview-headline .summary-strip strong{font-size:16px!important;margin:0!important}
+#view-overview .dashboard-toolbar-head{display:flex!important;flex-wrap:wrap!important}
+#view-overview .dashboard-toolbar-head .dashboard-toolbar-actions{display:flex!important;flex-wrap:wrap!important;justify-content:flex-end;flex:1 1 auto!important;min-width:0!important;width:auto!important;gap:6px!important}
+#view-overview .dashboard-toolbar-actions .overview-network-strip{display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;margin:0;min-width:0;max-width:100%;flex:0 1 auto}
+#view-overview .dashboard-toolbar-actions .overview-network-strip>div{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;padding:3px 0;border:0;background:transparent;white-space:nowrap;font-size:11px}
+#view-overview .dashboard-toolbar-actions .overview-network-strip strong{font-size:12px}
+#view-overview .dashboard-toolbar-actions #overview-month-coverage{font-size:9px;flex-basis:auto;white-space:nowrap}
+@media(max-width:779px){
+ #view-overview .dashboard-toolbar-head .dashboard-toolbar-actions{flex:1 1 100%!important;justify-content:flex-end!important}
+ #view-overview .dashboard-toolbar-actions .overview-network-strip{flex:1 1 100%;justify-content:space-between;gap:3px 7px}
+ #view-overview .dashboard-toolbar-actions .overview-network-strip>div{font-size:10px;gap:3px}
+ #view-overview .dashboard-toolbar-actions .overview-network-strip strong{font-size:11px}
+ #view-overview .dashboard-toolbar-actions #overview-month-coverage{display:none}
+ #view-overview .overview-headline .summary-strip>div{padding:5px 2px!important}
+ #view-overview .overview-headline .summary-strip>div>div{gap:3px!important}
+}
 `
