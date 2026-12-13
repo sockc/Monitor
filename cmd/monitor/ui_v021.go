@@ -325,4 +325,10 @@ main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary
  #view-settings .row-edit-fields label:has(.row-location){grid-column:1}
  #view-settings .row-edit-fields label:has(.row-sort){grid-column:2}
 }
+
+/* Native dialog: detailed settings never scroll the node list away. */
+#view-settings .metadata-dialog{box-sizing:border-box;width:min(760px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--m-line);border-radius:13px;background:var(--m-surface);color:var(--m-text);overflow:auto;box-shadow:0 16px 50px #0005}
+#view-settings .metadata-dialog::backdrop{background:#0007}
+#view-settings .metadata-dialog .settings-card{margin:0!important;border:0!important;box-shadow:none!important}
+#view-settings .metadata-dialog:not([open]){display:none!important}
 `

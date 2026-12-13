@@ -86,7 +86,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
      <div id="node-order-status" class="form-feedback" role="status"></div>
      <div id="node-editor-list" class="node-editor-list"><p class="field-hint">正在读取节点…</p></div>
     </section>
-    <section class="settings-card" id="metadata-advanced" hidden><div class="settings-card-heading"><div><h3>完整配置</h3><p class="muted">修改套餐、国旗、线路和到期信息；这些设置不会影响 Agent 在线</p></div><button type="button" id="metadata-advanced-close" class="subtle-btn">收起</button></div>
+    <dialog id="metadata-dialog" class="metadata-dialog" aria-labelledby="metadata-title"><section class="settings-card" id="metadata-advanced" hidden><div class="settings-card-heading"><div><h3 id="metadata-title">完整配置</h3><p class="muted">修改套餐、国旗、线路和到期信息；这些设置不会影响 Agent 在线</p></div><button type="button" id="metadata-advanced-close" class="subtle-btn">关闭</button></div>
      <form id="metadata-form" class="settings-form">
       <label class="form-field form-wide node-identity-readonly" hidden><span>节点 ID（系统生成，固定）</span><select id="metadata-name" aria-label="选择服务器"></select></label>
       <label class="form-field"><span>显示名称</span><input id="metadata-display" maxlength="60" placeholder="例如 香港主服务器"></label>
@@ -107,7 +107,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
       <label class="form-field form-wide"><span>备注信息</span><textarea id="metadata-notes" maxlength="500" rows="3" placeholder="可选：用途、配置说明或运营商"></textarea></label>
       <div class="form-actions"><button type="submit" class="primary-btn">保存基本资料</button><span id="metadata-status" class="form-feedback" role="status"></span></div>
      </form>
-    </section>
+    </section></dialog>
     <section class="settings-card" id="node-rebind-panel" hidden><div class="settings-card-heading"><div><h3>重新连接 Agent</h3><p class="muted">复制这一条命令到对应 VPS，即可更新节点凭据并恢复上报。不需要卸载重装</p></div><button type="button" id="node-rebind-close" class="subtle-btn">收起</button></div>
      <label class="form-field"><span>重新连接命令（仅显示本次生成的令牌）</span><textarea id="node-rebind-command" readonly rows="3" spellcheck="false"></textarea></label>
      <div class="form-actions"><button id="node-rebind-copy" type="button" class="primary-btn">复制命令</button><span id="node-rebind-status" class="form-feedback" role="status"></span></div>

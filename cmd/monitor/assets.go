@@ -30,7 +30,7 @@ function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function metric(label,n){n=Math.max(0,Math.min(100,Number(n)||0));return '<div><div class="metric-row"><span>'+label+'</span><b>'+n.toFixed(1)+'%</b></div><div class="bar"><div class="fill" style="width:'+n+'%"></div></div></div>'}
 function formatBytes(n){if(!n)return '0 B';const units=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<units.length-1){n/=1024;i++}return n.toFixed(i?1:0)+' '+units[i]}
 let prevNames="";let cachedNodes=[];let nodeFetchSequence=0,nodeMutationSequence=0,trafficFetchSequence=0,alertFetchSequence=0,historyFetchSequence=0,detailHistorySequence=0,nodeFetchBusy=false,trafficFetchBusy=false;
-async function refresh(){if(nodeFetchBusy)return;nodeFetchBusy=true;const ticket=++nodeFetchSequence,mutation=nodeMutationSequence;try{const r=await fetch('/api/v1/nodes',{cache:'no-store'});if(r.status===401){location.href='/login';return}if(!r.ok)throw Error('HTTP '+r.status);const nodes=await r.json();if(ticket!==nodeFetchSequence||mutation!==nodeMutationSequence)return;nodes.sort(nodeOrder);cachedNodes=nodes;recordHomeTrends(nodes);if(selectedNode)updateDetail();const names=nodes.map(n=>n.name+'|'+(n.display_name||n.hostname||n.name)).join('|');if(names!==prevNames){prevNames=names;const ed=$("metadata-name"),old=ed.value;ed.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.name,n.name)));if(nodes.some(n=>n.name===old))ed.value=old;loadMetadata();const sel=$('history-name');const limitSelect=$('limit-name'),previousLimit=limitSelect.value;limitSelect.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.name,n.name)));if(nodes.some(n=>n.name===previousLimit))limitSelect.value=previousLimit;fillLimitsForm();const previousHistoryName=sel.value;sel.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.hostname||n.name,n.name)));if(nodes.some(n=>n.name===previousHistoryName))sel.value=previousHistoryName;updateHistoryPickerLabel();drawHistory();}renderNodeEditorRows(nodes);renderNodeCosts(nodes);const up=nodes.filter(n=>n.online).length,pending=nodes.filter(n=>!n.online&&(!n.last_seen||Date.parse(n.last_seen)<=0)).length;$('total').textContent=nodes.length;$('online').textContent=up;$('offline').textContent=nodes.length-up-pending;$('offline').title=pending?'另有 '+pending+' 个待接入节点':'';$('overview-hint').textContent='节点实时状态与资源使用'+(pending?' · '+pending+' 台待接入':'');renderOverviewNodes();$('updated').textContent='更新 '+new Date().toLocaleTimeString();$('updated').parentElement.dataset.state='ok'}catch(e){if(ticket===nodeFetchSequence){$('updated').textContent='节点更新失败：'+e.message+'（保留上次数据）';$('updated').parentElement.dataset.state='error'}}finally{nodeFetchBusy=false}}
+async function refresh(){if(nodeFetchBusy)return;nodeFetchBusy=true;const ticket=++nodeFetchSequence,mutation=nodeMutationSequence;try{const r=await fetch('/api/v1/nodes',{cache:'no-store'});if(r.status===401){location.href='/login';return}if(!r.ok)throw Error('HTTP '+r.status);const nodes=await r.json();if(ticket!==nodeFetchSequence||mutation!==nodeMutationSequence)return;nodes.sort(nodeOrder);cachedNodes=nodes;recordHomeTrends(nodes);if(selectedNode)updateDetail();const names=nodes.map(n=>n.name+'|'+(n.display_name||n.hostname||n.name)).join('|');if(names!==prevNames){prevNames=names;const ed=$("metadata-name"),old=ed.value;ed.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.name,n.name)));if(nodes.some(n=>n.name===old))ed.value=old;if(!$('metadata-dialog').open)loadMetadata();else if(!nodes.some(n=>n.name===old)){ed.selectedIndex=-1;$('metadata-status').textContent='节点已不存在，请关闭配置窗口'}const sel=$('history-name');const limitSelect=$('limit-name'),previousLimit=limitSelect.value;limitSelect.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.name,n.name)));if(nodes.some(n=>n.name===previousLimit))limitSelect.value=previousLimit;fillLimitsForm();const previousHistoryName=sel.value;sel.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.hostname||n.name,n.name)));if(nodes.some(n=>n.name===previousHistoryName))sel.value=previousHistoryName;updateHistoryPickerLabel();drawHistory();}renderNodeEditorRows(nodes);renderNodeCosts(nodes);const up=nodes.filter(n=>n.online).length,pending=nodes.filter(n=>!n.online&&(!n.last_seen||Date.parse(n.last_seen)<=0)).length;$('total').textContent=nodes.length;$('online').textContent=up;$('offline').textContent=nodes.length-up-pending;$('offline').title=pending?'另有 '+pending+' 个待接入节点':'';$('overview-hint').textContent='节点实时状态与资源使用'+(pending?' · '+pending+' 台待接入':'');renderOverviewNodes();$('updated').textContent='更新 '+new Date().toLocaleTimeString();$('updated').parentElement.dataset.state='ok'}catch(e){if(ticket===nodeFetchSequence){$('updated').textContent='节点更新失败：'+e.message+'（保留上次数据）';$('updated').parentElement.dataset.state='error'}}finally{nodeFetchBusy=false}}
 let historyChartPoints=[],detailChartPoints=[],historyChartCursor=-1,detailChartCursor=-1;
 function updateHistoryPickerLabel(){const select=$('history-name');const o=select.selectedOptions[0];$('history-node-pick').textContent=o?o.textContent+' ▾':'选择服务器 ▾'}
 function renderHistoryPicker(){
@@ -196,12 +196,24 @@ function renderNodeEditorRows(nodes,force=false){
    '<div class="row-feedback" aria-live="polite"></div></div>'
  }).join('')
 }
+let advancedDirty=false,advancedSaving=false,advancedTrigger=null;
 function showAdvancedNode(id){
- const sel=$('metadata-name');
- if(![...sel.options].some(o=>o.value===id))return;
- sel.value=id;loadMetadata();$('metadata-advanced').hidden=false;$('metadata-advanced').scrollIntoView({behavior:'smooth',block:'start'});$('metadata-display').focus()
+ const sel=$('metadata-name'),dialog=$('metadata-dialog'),rows=$('node-editor-list');
+ if(rows.dataset.dirty==='true'){$('node-order-status').textContent='请先保存或取消节点资料修改';return}
+ if(![...sel.options].some(o=>o.value===id)||dialog.open)return;
+ advancedTrigger=document.activeElement;advancedDirty=false;sel.value=id;loadMetadata();$('metadata-status').textContent='';$('metadata-title').textContent='完整配置 · '+(cachedNodes.find(n=>n.name===id)?.display_name||id);
+ $('metadata-advanced').hidden=false;dialog.showModal();$('metadata-display').focus({preventScroll:true})
 }
-$('metadata-advanced-close').addEventListener('click',()=>{$('metadata-advanced').hidden=true});
+function closeAdvancedNode(){
+ if(advancedSaving)return;
+ if(advancedDirty&&!confirm('详细配置尚未保存，确定放弃修改吗？'))return;
+ advancedDirty=false;$('metadata-dialog').close();$('metadata-advanced').hidden=true;
+ if(advancedTrigger?.isConnected)advancedTrigger.focus({preventScroll:true});advancedTrigger=null;prevNames='';
+}
+$('metadata-advanced-close').addEventListener('click',closeAdvancedNode);
+$('metadata-dialog').addEventListener('cancel',e=>{e.preventDefault();closeAdvancedNode()});
+$('metadata-form').addEventListener('input',()=>{advancedDirty=true});
+$('metadata-form').addEventListener('change',()=>{advancedDirty=true});
 $('node-rebind-close').addEventListener('click',()=>{$('node-rebind-panel').hidden=true;$('node-rebind-command').value=''});
 $('node-rebind-copy').addEventListener('click',async()=>{
  try{await navigator.clipboard.writeText($('node-rebind-command').value);$('node-rebind-status').textContent='已复制；请到对应 VPS 执行'}
@@ -331,17 +343,19 @@ function loadMetadata(){const n=cachedNodes.find(x=>x.name===$("metadata-name").
 $("metadata-name").addEventListener("change",loadMetadata);
 $("metadata-form").addEventListener("submit",async e=>{
  e.preventDefault();
- const selected=$("metadata-name").value;
+ if(advancedSaving)return;
+ const selected=$("metadata-name").value;if(!cachedNodes.some(n=>n.name===selected)){$("metadata-status").textContent="节点已不存在，请关闭配置窗口";return}
  const payload={name:selected,display_name:$("metadata-display").value,group:$("metadata-group").value,sort_order:Number($("metadata-sort").value),location:$("metadata-location").value,notes:$("metadata-notes").value,
   profile:{provider:$("metadata-provider").value.trim(),country_code:$("metadata-country").value.trim().toUpperCase(),price_value:Number($("metadata-price").value),price_currency:$("metadata-currency").value,billing_cycle:$("metadata-cycle").value,period_start:$("metadata-start").value,port_mbps:Number($("metadata-port").value),has_ipv4:Number($("metadata-ipv4").value),has_ipv6:Number($("metadata-ipv6").value)},
   quota_gb:Number($("metadata-quota").value),expires_on:$("metadata-expires").value
  };
+ advancedSaving=true;const submit=$("metadata-form").querySelector('button[type=submit]');submit.disabled=true;
  try{
   const r=await fetch("/api/v1/node-metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
   if(!r.ok)throw Error(await r.text());
-  $("metadata-status").textContent="保存成功，套餐与到期数据已同步";
+  advancedDirty=false;$("metadata-status").textContent="保存成功，套餐与到期数据已同步";
   prevNames="";await loadNodeLimits();await refresh();await refreshPeriods()
- }catch(err){$("metadata-status").textContent="保存失败："+err.message}
+ }catch(err){$("metadata-status").textContent="保存失败："+err.message}finally{advancedSaving=false;submit.disabled=false}
 });
 // Search is opt-in; never retain a hidden filter from an older version.
 let homeSearchOpen=false,homeAlertFirst=false;
@@ -808,7 +822,7 @@ switchDetailTab('performance');
 $('refresh-alerts').addEventListener('click',refreshAlertEvents);
 $('detail-back').addEventListener('click',()=>switchView('overview'));
 $('detail-hours').addEventListener('change',updateDetailHistory);
-async function loadNodeLimits(){try{const r=await fetch('/api/v1/node-limits',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);nodeLimitsCache=await r.json();fillLimitsForm();if($('metadata-name').value)fillPlanLimits($('metadata-name').value)}catch(e){$('limit-status').textContent='加载失败：'+e.message}}
+async function loadNodeLimits(){try{const r=await fetch('/api/v1/node-limits',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);nodeLimitsCache=await r.json();fillLimitsForm();if($('metadata-name').value&&!$('metadata-dialog').open)fillPlanLimits($('metadata-name').value)}catch(e){$('limit-status').textContent='加载失败：'+e.message}}
 function fillLimitsForm(){const name=$('limit-name').value;if(!name)return;const v=nodeLimitsCache[name]||{};$('limit-timezone').value=v.timezone||'UTC';$('limit-quota').value=v.quota_gb||0;$('limit-reset-day').value=v.reset_day||1;$('limit-expires').value=v.expires_on||''}
 $('limit-name').addEventListener('change',fillLimitsForm);
 $('node-limits-form').addEventListener('submit',async e=>{e.preventDefault();const payload={name:$('limit-name').value,timezone:$('limit-timezone').value.trim(),quota_gb:Number($('limit-quota').value),reset_day:Number($('limit-reset-day').value),expires_on:$('limit-expires').value};try{const r=await fetch('/api/v1/node-limits',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!r.ok)throw Error(await r.text());$('limit-status').textContent='已保存';await loadNodeLimits();await refreshPeriods()}catch(err){$('limit-status').textContent='保存失败：'+err.message}});
