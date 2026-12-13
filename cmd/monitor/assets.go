@@ -196,12 +196,12 @@ function renderNodeEditorRows(nodes,force=false){
    '<div class="row-feedback" aria-live="polite"></div></div>'
  }).join('')
 }
-let advancedDirty=false,advancedSaving=false,advancedTrigger=null;
+let advancedDirty=false,advancedSaving=false,advancedTrigger=null,advancedScrollX=0,advancedScrollY=0;
 function showAdvancedNode(id){
  const sel=$('metadata-name'),dialog=$('metadata-dialog'),rows=$('node-editor-list');
  if(rows.dataset.dirty==='true'){$('node-order-status').textContent='请先保存或取消节点资料修改';return}
  if(![...sel.options].some(o=>o.value===id)||dialog.open)return;
- advancedTrigger=document.activeElement;advancedDirty=false;sel.value=id;loadMetadata();$('metadata-status').textContent='';$('metadata-title').textContent='完整配置 · '+(cachedNodes.find(n=>n.name===id)?.display_name||id);
+ advancedTrigger=document.activeElement;advancedScrollX=window.scrollX;advancedScrollY=window.scrollY;advancedDirty=false;sel.value=id;loadMetadata();$('metadata-status').textContent='';$('metadata-title').textContent='完整配置 · '+(cachedNodes.find(n=>n.name===id)?.display_name||id);
  $('metadata-advanced').hidden=false;dialog.showModal();$('metadata-display').focus({preventScroll:true})
 }
 function closeAdvancedNode(){
@@ -209,6 +209,9 @@ function closeAdvancedNode(){
  if(advancedDirty&&!confirm('详细配置尚未保存，确定放弃修改吗？'))return;
  advancedDirty=false;$('metadata-dialog').close();$('metadata-advanced').hidden=true;
  if(advancedTrigger?.isConnected)advancedTrigger.focus({preventScroll:true});advancedTrigger=null;prevNames='';
+ const left=advancedScrollX,top=advancedScrollY;
+ window.scrollTo({left,top,behavior:'instant'});
+ requestAnimationFrame(()=>{if(!$('metadata-dialog').open)window.scrollTo({left,top,behavior:'instant'})});
 }
 $('metadata-advanced-close').addEventListener('click',closeAdvancedNode);
 $('metadata-dialog').addEventListener('cancel',e=>{e.preventDefault();closeAdvancedNode()});
