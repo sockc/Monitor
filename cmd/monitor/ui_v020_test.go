@@ -25,5 +25,5 @@ func TestV020BrowserFixture(t *testing.T){
  write("index.html",dashboardHTML)
  w:=httptest.NewRecorder();authPage(w,false);write("login.html",w.Body.String())
  w=httptest.NewRecorder();authPage(w,true);write("setup.html",w.Body.String())
- for _,name:=range []string{"style.css","app.js","auth.css","monitor.svg"}{w=httptest.NewRecorder();staticHandler().ServeHTTP(w,httptest.NewRequest("GET","/static/"+name,nil));if w.Code!=200{t.Fatal(w.Code)};write(name,w.Body.String())}
+ for _,name:=range []string{"style.css","app.js","auth.css","monitor.svg","monitor-touch.png"}{w=httptest.NewRecorder();staticHandler().ServeHTTP(w,httptest.NewRequest("GET","/static/"+name,nil));if w.Code!=200{t.Fatal(w.Code)};write(name,w.Body.String())}
 }

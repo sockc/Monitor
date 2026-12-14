@@ -13,7 +13,7 @@ const points=Array.from({length:12},(_,i)=>({time:now-(12-i)*1800,cpu:20+i*3,mem
 const traffic={rx:900000,tx:120000,buckets:points.map(p=>({time:p.time,rx:75000,tx:10000}))};
 const storage={db_bytes:106954752,wal_bytes:262144,shm_bytes:32768,free_page_bytes:1048576,disk_free:68*1073741824,disk_total:145*1073741824,disk_known:true,low:false,auto_vacuum:2,archived_alerts:10,backup_bytes:19922944,managed_backup_bytes:19922944,backup_count:1,backup_updated:now,history_paused:false,pause_reason:'',db_limit_mb:256,backup_limit_mb:512};
 const policyDefault={mode:'light',days:30,db_limit_mb:256,backup_limit_mb:512};
-const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'application/javascript; charset=utf-8','.svg':'image/svg+xml'};
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'application/javascript; charset=utf-8','.svg':'image/svg+xml','.png':'image/png'};
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try{
@@ -207,6 +207,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await checkPageThemes('system details','#detail-system .history-panel');
   assert.ok(await page.locator('#detail-addresses > div').evaluateAll(els=>els.every(e=>e.scrollWidth<=e.clientWidth+2)));
   assert.equal(await page.locator('.monitor-brand .brand-logo').evaluate(el=>el.complete&&el.naturalWidth>0),true);
+  assert.equal(await page.locator('link[rel="apple-touch-icon"]').getAttribute('href'),'/static/monitor-touch.png');
   await page.screenshot({path:path.join(out,label+'-system-details.png'),fullPage:true});
   await click('[data-view="statistics"]');
   await page.locator('#history-hours').selectOption('8760');
