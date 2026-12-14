@@ -998,7 +998,7 @@ setInterval(()=>{if(!document.hidden&&!$('view-settings').hidden&&!$('settings-m
 
 
 let upgradeData=null,upgradeBusy=false;
-const upgradeStates={older:'旧版本',current:'与 Server 一致',newer:'高于 Server 版本',unknown:'未知版本',queued:'等待领取',dispatched:'已领取，等待结果',expired:'未领取已过期',succeeded:'已验证新版本上报',failed:'升级失败',rolled_back:'组件报告已回退',cancelled:'已取消'};
+const upgradeStates={older:'旧版本',current:'与 Server 一致',newer:'高于 Server 版本',unknown:'未知版本',queued:'等待领取',dispatched:'已领取，等待结果',expired:'未领取已过期',succeeded:'已验证新版本上报',failed:'升级失败',rolled_back:'组件报告已回退',cancelled:'已取消',dropped:'队列已满，未发送'};
 function updateUpgradeSelection(){
  const checks=[...document.querySelectorAll('#upgrade-roster input:checked')];$('upgrade-submit').disabled=upgradeBusy||!upgradeData?.enabled||checks.length<1||checks.length>3;
 }
@@ -1080,7 +1080,7 @@ function renderTelegramDeliveries(rows){
  const states={pending:'等待发送',sent:'已发送',failed:'发送失败',cancelled:'已取消'};
  for(const v of (Array.isArray(rows)?rows:[])){
   const item=document.createElement('div'),title=document.createElement('strong'),sub=document.createElement('small');
-  title.textContent=(v.phase==='test'?'测试通知':v.phase==='lifecycle'?(v.node||'Monitor')+' · '+({reboot:'检测到节点重启',upgrade_succeeded:'Agent 升级成功',upgrade_failed:'Agent 升级失败',upgrade_rolled_back:'Agent 升级已回滚'}[v.kind]||v.kind):(v.node||'Monitor')+' · '+alertName(v.kind)+(v.phase==='resolved'?' · 恢复':' · 告警'))+' · '+(states[v.state]||v.state);
+  title.textContent=(v.phase==='test'?'测试通知':v.phase==='lifecycle'?(v.node||'Monitor')+' · '+({reboot:'检测到节点重启',ipv4_changed:'公网 IPv4 变化',ipv6_changed:'公网 IPv6 地址变化',ipv6_prefix_changed:'公网 IPv6 /64 前缀变化',wan_reconnected:'WAN 重拨',upgrade_succeeded:'Agent 升级成功',upgrade_failed:'Agent 升级失败',upgrade_rolled_back:'Agent 升级已回滚'}[v.kind]||v.kind):(v.node||'Monitor')+' · '+alertName(v.kind)+(v.phase==='resolved'?' · 恢复':' · 告警'))+' · '+(states[v.state]||v.state);
   sub.textContent=new Date(v.created*1000).toLocaleString()+' · 尝试 '+v.attempts+' 次'+(v.http_status?' · HTTP '+v.http_status:'');
   item.append(title,sub);root.append(item);
  }
@@ -1088,7 +1088,7 @@ function renderTelegramDeliveries(rows){
 }
 function telegramControls(){
  $('telegram-refresh').disabled=telegramBusy;
- $('telegram-form').querySelectorAll('input,button[type=submit]').forEach(x=>x.disabled=telegramBusy);
+ $('telegram-form').querySelectorAll('input,select,button[type=submit]').forEach(x=>x.disabled=telegramBusy);
  $('telegram-test').disabled=telegramBusy||telegramDirty||!telegramSaved||!telegramSaved.enabled||!telegramSaved.configured;
  $('telegram-clear').disabled=telegramBusy||!telegramSaved||!telegramSaved.configured;
 }
@@ -1097,7 +1097,7 @@ async function loadTelegram(){
  try{
   const r=await fetch('/api/v1/telegram',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
   const d=await r.json();telegramSaved=d.settings;
-  if(!telegramDirty){$('telegram-enabled').checked=!!d.settings.enabled;$('telegram-chat').value=d.settings.chat_id||'';}
+  if(!telegramDirty){$('telegram-enabled').checked=!!d.settings.enabled;$('telegram-chat').value=d.settings.chat_id||'';const n=d.settings.network||{};$('telegram-ipv4').checked=!!n.ipv4;$('telegram-ipv6').value=n.ipv6_mode||'off';$('telegram-wan').checked=!!n.wan;}
   $('telegram-configured').textContent=d.settings.configured?'已保存凭据':'尚未保存凭据';
   renderTelegramDeliveries(d.deliveries);
  }catch(e){$('telegram-status').textContent='读取失败，请重试'}
@@ -1107,7 +1107,7 @@ async function submitTelegram(action){
  if(telegramBusy)return;telegramBusy=true;telegramControls();
  try{
   let payload={action:action==='clear'?'save':action};
-  if(action==='save')Object.assign(payload,{enabled:$('telegram-enabled').checked,chat_id:$('telegram-chat').value.trim(),token:$('telegram-token').value.trim()});
+  if(action==='save')Object.assign(payload,{enabled:$('telegram-enabled').checked,chat_id:$('telegram-chat').value.trim(),token:$('telegram-token').value.trim(),network:{ipv4:$('telegram-ipv4').checked,ipv6_mode:$('telegram-ipv6').value,wan:$('telegram-wan').checked}});
   if(action==='clear')Object.assign(payload,{enabled:false,clear_token:true});
   const r=await fetch('/api/v1/telegram',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
   if(!r.ok){$('telegram-status').textContent=r.status===429?'发送过于频繁或队列已满':r.status===400?'配置无效，请检查 Token 与 Chat ID':'操作失败，请重试';return}
@@ -1118,6 +1118,7 @@ async function submitTelegram(action){
  await loadTelegram();
 }
 $('telegram-form').addEventListener('input',()=>{telegramDirty=true;telegramControls()});
+$('telegram-form').addEventListener('change',()=>{telegramDirty=true;telegramControls()});
 $('telegram-form').addEventListener('submit',e=>{e.preventDefault();submitTelegram('save')});
 $('telegram-refresh').addEventListener('click',loadTelegram);
 $('telegram-test').addEventListener('click',()=>submitTelegram('test'));

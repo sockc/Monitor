@@ -56,6 +56,10 @@ func processTelegramDelivery(ctx context.Context,db *sql.DB,client *http.Client,
   return 0,cancelTelegramDelivery(ctx,db,d,now.Unix())
  }
  }
+ if isTelegramIPKind(d.Kind)||d.Kind=="wan_reconnected"{
+  network,e:=readTelegramNetworkSettings(ctx,db);if e!=nil{return 0,e}
+  if !network.allows(d.Kind){return 0,cancelTelegramDelivery(ctx,db,d,now.Unix())}
+ }
  // Recheck the revision before dispatch; already in-flight HTTP cannot be recalled.
  current,currentRev,e:=readTelegramSettings(ctx,db);if e!=nil{return 0,e}
  if !current.Enabled||currentRev!=rev{return 0,cancelTelegramDelivery(ctx,db,d,now.Unix())}
