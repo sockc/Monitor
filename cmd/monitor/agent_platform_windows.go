@@ -17,18 +17,24 @@ func (m *monitorAgentService) Execute(_ []string,req <-chan svc.ChangeRequest,st
  done:=make(chan struct{})
  go func(){defer close(done);runAgentContext(ctx,m.server,m.name,m.token,m.interval)}()
  status<-svc.Status{State:svc.Running,Accepts:svc.AcceptStop|svc.AcceptShutdown}
- for change:=range req {
-  switch change.Cmd{
+ for {
+  select {
+  case <-done:
+   cancel()
+   status<-svc.Status{State:svc.StopPending}
+   return true,1
+  case change,ok:=<-req:
+   if !ok{cancel();return false,0}
+   switch change.Cmd{
   case svc.Interrogate:status<-change.CurrentStatus
   case svc.Stop,svc.Shutdown:
    status<-svc.Status{State:svc.StopPending}
    cancel()
    select{case <-done:case <-time.After(12*time.Second):}
    return false,0
+   }
   }
  }
- cancel()
- return false,0
 }
 func runAgentPlatform(server,name,token string,interval time.Duration){
  isService,e:=svc.IsWindowsService()
