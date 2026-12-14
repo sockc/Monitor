@@ -32,7 +32,7 @@ function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function metric(label,n){n=Math.max(0,Math.min(100,Number(n)||0));return '<div><div class="metric-row"><span>'+label+'</span><b>'+n.toFixed(1)+'%</b></div><div class="bar"><div class="fill" style="width:'+n+'%"></div></div></div>'}
 function formatBytes(n){if(!n)return '0 B';const units=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<units.length-1){n/=1024;i++}return n.toFixed(i?1:0)+' '+units[i]}
 let prevNames="";let cachedNodes=[];let nodeFetchSequence=0,nodeMutationSequence=0,trafficFetchSequence=0,alertFetchSequence=0,historyFetchSequence=0,detailHistorySequence=0,nodeFetchBusy=false,trafficFetchBusy=false;
-async function refresh(){if(nodeFetchBusy)return;nodeFetchBusy=true;const ticket=++nodeFetchSequence,mutation=nodeMutationSequence;try{const r=await fetch('/api/v1/nodes',{cache:'no-store'});if(r.status===401){location.href='/login';return}if(!r.ok)throw Error('HTTP '+r.status);const nodes=await r.json();if(ticket!==nodeFetchSequence||mutation!==nodeMutationSequence)return;nodes.sort(nodeOrder);cachedNodes=nodes;recordHomeTrends(nodes);if(selectedNode)updateDetail();const names=nodes.map(n=>n.name+'|'+(n.display_name||n.hostname||n.name)).join('|');if(names!==prevNames){prevNames=names;const ed=$("metadata-name"),old=ed.value;ed.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.name,n.name)));if(nodes.some(n=>n.name===old))ed.value=old;if(!$('metadata-dialog').open)loadMetadata();else if(!nodes.some(n=>n.name===old)){ed.selectedIndex=-1;$('metadata-status').textContent='节点已不存在，请关闭配置窗口'}const sel=$('history-name');const limitSelect=$('limit-name'),previousLimit=limitSelect.value;limitSelect.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.name,n.name)));if(nodes.some(n=>n.name===previousLimit))limitSelect.value=previousLimit;fillLimitsForm();const previousHistoryName=sel.value;sel.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.hostname||n.name,n.name)));if(nodes.some(n=>n.name===previousHistoryName))sel.value=previousHistoryName;updateHistoryPickerLabel();drawHistory();}renderNodeEditorRows(nodes);renderNodeCosts(nodes);const up=nodes.filter(n=>n.online).length,pending=nodes.filter(n=>!n.online&&(!n.last_seen||Date.parse(n.last_seen)<=0)).length;$('total').textContent=nodes.length;$('online').textContent=up;$('offline').textContent=nodes.length-up-pending;$('offline').title=pending?'另有 '+pending+' 个待接入节点':'';$('overview-hint').textContent='节点实时状态与资源使用'+(pending?' · '+pending+' 台待接入':'');renderOverviewNodes();$('updated').textContent='更新 '+new Date().toLocaleTimeString();$('updated').parentElement.dataset.state='ok'}catch(e){if(ticket===nodeFetchSequence){$('updated').textContent='节点更新失败：'+e.message+'（保留上次数据）';$('updated').parentElement.dataset.state='error'}}finally{nodeFetchBusy=false}}
+async function refresh(){if(nodeFetchBusy)return;nodeFetchBusy=true;const ticket=++nodeFetchSequence,mutation=nodeMutationSequence;try{const r=await fetch('/api/v1/nodes',{cache:'no-store'});if(r.status===401){location.href='/login';return}if(!r.ok)throw Error('HTTP '+r.status);const nodes=await r.json();if(ticket!==nodeFetchSequence||mutation!==nodeMutationSequence)return;nodes.sort(nodeOrder);cachedNodes=nodes;recordHomeTrends(nodes);if(selectedNode)updateDetail();const names=nodes.map(n=>n.name+'|'+(n.display_name||n.hostname||n.name)).join('|');if(names!==prevNames){prevNames=names;const ed=$("metadata-name"),old=ed.value;ed.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.name,n.name)));if(nodes.some(n=>n.name===old))ed.value=old;if(!$('metadata-dialog').open)loadMetadata();else if(!nodes.some(n=>n.name===old)){ed.selectedIndex=-1;$('metadata-status').textContent='节点已不存在，请关闭配置窗口'}const sel=$('history-name');const limitSelect=$('limit-name'),previousLimit=limitSelect.value;limitSelect.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.name,n.name)));if(nodes.some(n=>n.name===previousLimit))limitSelect.value=previousLimit;fillLimitsForm();const previousHistoryName=sel.value;sel.replaceChildren(...nodes.map(n=>new Option(n.display_name||n.hostname||n.name,n.name)));if(nodes.some(n=>n.name===previousHistoryName))sel.value=previousHistoryName;updateHistoryPickerLabel();drawHistory();}renderNodeEditorRows(nodes);renderNodeCosts(nodes);const reported=nodes.filter(hasReported),up=reported.filter(n=>n.online).length;$('total').textContent=reported.length;$('online').textContent=up;$('offline').textContent=reported.length-up;$('offline').title='';$('overview-hint').textContent='节点实时状态与资源使用';renderOverviewNodes();$('updated').textContent='更新 '+new Date().toLocaleTimeString();$('updated').parentElement.dataset.state='ok'}catch(e){if(ticket===nodeFetchSequence){$('updated').textContent='节点更新失败：'+e.message+'（保留上次数据）';$('updated').parentElement.dataset.state='error'}}finally{nodeFetchBusy=false}}
 let historyChartPoints=[],detailChartPoints=[],historyChartCursor=-1,detailChartCursor=-1;
 function updateHistoryPickerLabel(){const select=$('history-name');const o=select.selectedOptions[0];$('history-node-pick').textContent=o?o.textContent+' ▾':'选择服务器 ▾'}
 function renderHistoryPicker(){
@@ -179,7 +179,7 @@ $('add-menu').addEventListener('click',async e=>{
 function renderNodeEditorRows(nodes,force=false){
  const area=$('node-editor-list');
  if(!area)return;
- const signature=nodes.map(n=>[n.name,n.display_name,n.group,n.manual_location,n.location,n.sort_order,n.online,n.agent_version,n.os,n.arch].join('|')).join('\\n');
+ const signature=nodes.map(n=>[hasReported(n),n.name,n.display_name,n.group,n.manual_location,n.location,n.sort_order,n.online,n.agent_version,n.os,n.arch].join('|')).join('\\n');
  if(!force&&signature===editorSignature)return;
  if(!force&&(area.contains(document.activeElement)||area.dataset.dirty==='true'||area.querySelector('[data-editing=true]')))return;
  editorSignature=signature;
@@ -187,7 +187,7 @@ function renderNodeEditorRows(nodes,force=false){
  area.innerHTML=nodes.map(n=>{
   const id=esc(n.name),label=esc(n.display_name||n.name),loc=esc(n.manual_location||'');
   return '<div class="node-edit-row" data-edit-node="'+id+'">'+
-   '<div class="edit-node-identity"><span class="order-move-controls"><button type="button" class="node-drag-handle" draggable="true" title="拖动调整服务器顺序" aria-label="拖动 '+label+' 排序">⠿</button><button type="button" data-node-action="up" class="node-move" title="上移" aria-label="将 '+label+' 上移">↑</button><button type="button" data-node-action="down" class="node-move" title="下移" aria-label="将 '+label+' 下移">↓</button></span><span class="edit-node-state '+(n.online?'on':'off')+'"></span><span class="edit-node-label"><strong>'+label+'</strong><small title="固定节点 ID">ID: '+id+'</small><small>'+esc([n.os,n.arch,n.agent_version].filter(Boolean).join(' · ')||'等待 Agent 上报')+'</small></span></div>'+
+   '<div class="edit-node-identity"><span class="order-move-controls"><button type="button" class="node-drag-handle" draggable="true" title="拖动调整服务器顺序" aria-label="拖动 '+label+' 排序">⠿</button><button type="button" data-node-action="up" class="node-move" title="上移" aria-label="将 '+label+' 上移">↑</button><button type="button" data-node-action="down" class="node-move" title="下移" aria-label="将 '+label+' 下移">↓</button></span><span class="edit-node-state '+(n.online?'on':'off')+'"></span><span class="edit-node-label"><strong>'+label+'</strong><small title="固定节点 ID">ID: '+id+'</small><small>'+esc(hasReported(n)?([n.os,n.arch,n.agent_version].filter(Boolean).join(' · ')||'已接入'):'等待首次上报')+'</small></span></div>'+
    '<span class="row-location-preview">'+esc(n.location||'自动 IP 位置')+'</span><div class="row-edit-fields" hidden>'+ 
    '<label><span class="node-edit-mobile-label">首页名称</span><input class="row-display" maxlength="60" placeholder="首页显示名称" aria-label="'+id+' 的首页名称" value="'+esc(n.display_name||'')+'"></label>'+
    '<label><span class="node-edit-mobile-label">位置</span><input class="row-location" maxlength="80" placeholder="自动 IP 位置" aria-label="'+id+' 的手动位置" value="'+loc+'"></label>'+
@@ -391,8 +391,8 @@ function recordHomeTrends(nodes){
 }
 function homeTrend(n,key){const series=homeTrends.get(n.name)||[];if(!n.online||series.length<2)return '<span class="home-trend-empty">采样中</span>';const points=series.map((v,i)=>(i*100/(series.length-1)).toFixed(1)+','+(22-v[key]*.2).toFixed(1)).join(' ');return '<svg class="home-sparkline" viewBox="0 0 100 24" preserveAspectRatio="none" aria-label="本次浏览实时趋势"><polyline points="'+points+'" fill="none" stroke="currentColor" stroke-width="1.4" vector-effect="non-scaling-stroke"/></svg>'}
 function updateOverviewNetwork(){
- const live=cachedNodes.filter(n=>n.online),sum=(xs,key)=>xs.reduce((v,n)=>v+Math.max(0,Number(n[key])||0),0),covered=cachedNodes.map(n=>trafficPeriods[n.name]).filter(p=>p&&p.has_samples);
- $('overview-rx').textContent=cachedNodes.length?compactSpeed(sum(live,'rx_speed')):'—';$('overview-tx').textContent=cachedNodes.length?compactSpeed(sum(live,'tx_speed')):'—';
+ const reported=cachedNodes.filter(hasReported),live=reported.filter(n=>n.online),sum=(xs,key)=>xs.reduce((v,n)=>v+Math.max(0,Number(n[key])||0),0),covered=reported.map(n=>trafficPeriods[n.name]).filter(p=>p&&p.has_samples);
+ $('overview-rx').textContent=reported.length?compactSpeed(sum(live,'rx_speed')):'—';$('overview-tx').textContent=reported.length?compactSpeed(sum(live,'tx_speed')):'—';
  $('overview-month').textContent=covered.length?planAmountGB((sum(covered,'month_rx')+sum(covered,'month_tx'))/1000000000):'—';
 }
 function nodeOrder(a,b){const aa=Number(a.sort_order)>0?Number(a.sort_order):10000,bb=Number(b.sort_order)>0?Number(b.sort_order):10000;return aa-bb||(a.display_name||a.hostname||a.name).localeCompare(b.display_name||b.hostname||b.name,'zh-Hans-CN')}
@@ -406,7 +406,8 @@ function nodeHasAlert(n){
   (p.expires_on&&daysUntil(p.expires_on,p.timezone)<=7)||
   lastAlertEvents.some(e=>!e.end&&e.node===n.name&&e.kind!=='offline');
 }
-function filteredNodes(nodes){const q=homeSearchOpen?$('node-search').value.trim().toLowerCase():'';return nodes.filter(n=>(!q||[n.name,n.display_name,n.location,n.os,n.notes,n.hostname].some(x=>String(x||'').toLowerCase().includes(q)))&&(nodeFilter!=='alert'||nodeHasAlert(n))&&(nodeFilter!=='online'||n.online)&&(nodeFilter!=='offline'||(!n.online&&n.last_seen&&Date.parse(n.last_seen)>0))).sort(nodeOrder)}
+function hasReported(n){return Date.parse(n.last_seen)>0}
+function filteredNodes(nodes){const q=homeSearchOpen?$('node-search').value.trim().toLowerCase():'';return nodes.filter(n=>hasReported(n)&&(!q||[n.name,n.display_name,n.location,n.os,n.notes,n.hostname].some(x=>String(x||'').toLowerCase().includes(q)))&&(nodeFilter!=='alert'||nodeHasAlert(n))&&(nodeFilter!=='online'||n.online)&&(nodeFilter!=='offline'||(!n.online&&n.last_seen&&Date.parse(n.last_seen)>0))).sort(nodeOrder)}
 $('node-search').addEventListener('input',()=>{saveOverviewFilters();renderOverviewNodes()});
 let currentLayout='compact';let trafficPeriods={};let nodeLimitsCache={};
 const cardFieldLabels={cpu:'CPU 使用率',memory:'内存使用率',disk:'磁盘使用率',speed:'实时上传／下载',traffic:'套餐周期流量',price:'套餐与到期',cumulative:'累计网卡流量',tags:'IPv4／IPv6 与带宽',boot:'开机时间',stability:'本次开机上报中断次数',trend:'实时微趋势（浏览器内存）'};
@@ -462,8 +463,8 @@ function patchDashboardElement(oldNode,newNode){
 }
 const renderedCardHTML=new WeakMap();
 function renderOverviewNodes(){
- const visible=filteredNodes(cachedNodes),root=$('nodes'),layoutChanged=root.dataset.renderedLayout!==currentLayout,searching=homeSearchOpen&&!!$('node-search').value.trim();
- updateOverviewNetwork();$('alert-count').textContent=cachedNodes.filter(nodeHasAlert).length;$('nav-search-result').textContent=searching?'匹配 '+visible.length+' / '+cachedNodes.length+' 台':'输入关键词筛选服务器';
+ const reported=cachedNodes.filter(hasReported),visible=filteredNodes(reported),root=$('nodes'),layoutChanged=root.dataset.renderedLayout!==currentLayout,searching=homeSearchOpen&&!!$('node-search').value.trim();
+ updateOverviewNetwork();$('alert-count').textContent=reported.filter(nodeHasAlert).length;$('nav-search-result').textContent=searching?'匹配 '+visible.length+' / '+reported.length+' 台':'输入关键词筛选服务器';
  if(layoutChanged){root.replaceChildren();root.dataset.renderedLayout=currentLayout}
  // One flat roster: saved order is global, independent of legacy group metadata.
  const desired=[...visible].sort((a,b)=>Number(Boolean(b.online))-Number(Boolean(a.online))||(homeAlertFirst&&a.online&&b.online?Number(nodeHasAlert(b))-Number(nodeHasAlert(a)):0)||nodeOrder(a,b));
@@ -487,7 +488,7 @@ function renderOverviewNodes(){
    renderedCardHTML.set(existing||fresh,markup);
   }
  }
- $('node-visible-count').textContent=visible.length+' / '+cachedNodes.length;
+ $('node-visible-count').textContent=visible.length+' / '+reported.length;
  if(quickInfoNode){
   if(visible.some(n=>n.name===quickInfoNode)){
    const trigger=[...document.querySelectorAll('.node-info-trigger')].find(b=>b.dataset.infoNode===quickInfoNode);

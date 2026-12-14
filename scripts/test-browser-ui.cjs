@@ -19,7 +19,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
  try{
  for(const [label,width,height] of [['desktop',1440,900],['tablet',540,900],['mobile',390,844],['narrow',320,700]]){
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:label==='desktop'?1:2,isMobile:label!=='desktop',hasTouch:label!=='desktop'});
-  const errors=[];const requests=[];let tokenRequests=0;await page.addInitScript(()=>{window.testClipboardFail=false;window.testCopied=[];Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{if(window.testClipboardFail)throw Error('mock denied');window.testCopied.push(text)},write:async items=>{if(window.testClipboardFail)throw Error('mock denied');window.testCopied.push(await (await items[0].getType('text/plain')).text())}}})});let policy={global:{...policyDefault},nodes:{}};let management={global:{...settings},policies:{},audit:[]};let limits={};let webBackups=[];let failBootHistory=false;const cyclePeriods=JSON.parse(JSON.stringify(periods));page.on('pageerror',e=>errors.push(String(e)));
+  const errors=[];const requests=[];let tokenRequests=0;await page.addInitScript(()=>{window.testClipboardFail=false;window.testCopied=[];Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{if(window.testClipboardFail)throw Error('mock denied');window.testCopied.push(text)},write:async items=>{if(window.testClipboardFail)throw Error('mock denied');window.testCopied.push(await (await items[0].getType('text/plain')).text())}}})});let policy={global:{...policyDefault},nodes:{}};let management={global:{...settings},policies:{},audit:[]};let limits={};let webBackups=[];let firstReport=false;let failBootHistory=false;const cyclePeriods=JSON.parse(JSON.stringify(periods));page.on('pageerror',e=>errors.push(String(e)));
   await page.route('http://monitor.test/**',async route=>{
    const url=new URL(route.request().url()),p=url.pathname;
    if(p.startsWith('/api/v1/')){
@@ -29,7 +29,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
     if(p.endsWith('/node-limits')&&route.request().method()==='POST'){const v=route.request().postDataJSON();limits[v.name]=v;Object.assign(cyclePeriods[v.name],{reset_day:v.reset_day,cycle_rx:84000000000,cycle_tx:6000000000,cycle_has_samples:true,cycle_start:Date.UTC(2026,10,15)/1000,cycle_end:Date.UTC(2026,11,15)/1000});return route.fulfill({status:204})}
     if(p.endsWith('/management-policy')&&route.request().method()==='POST'){const v=route.request().postDataJSON();management.policies[v.name]=v;management.audit.unshift({at:now,node:v.name,action:'alert_policy_saved'});return route.fulfill({status:204})}
     if(p.endsWith('/storage-policy')&&route.request().method()==='POST'){const v=route.request().postDataJSON();if(v.name){if(v.inherit)delete policy.nodes[v.name];else policy.nodes[v.name]={mode:v.mode,days:v.days}}else policy.global={mode:v.mode,days:v.days,db_limit_mb:v.db_limit_mb,backup_limit_mb:v.backup_limit_mb};return route.fulfill({status:204})}
-    if(p.endsWith('/nodes'))data=nodes;
+    if(p.endsWith('/nodes'))data=nodes.map(n=>n.name==='n-pending'&&firstReport?{...n,last_seen:seen,online:true}:n);
     else if(p.endsWith('/traffic-summary'))data=cyclePeriods;
     else if(p.endsWith('/node-limits'))data=limits;
     else if(p.endsWith('/alerts'))data={settings,events:[{node:'n-offline',kind:'offline',start:now-600,end:0},{node:'n-online',kind:'offline',start:now-60,end:0},{node:'n-offline',kind:'cpu',start:now-620,end:0}]};
@@ -69,10 +69,13 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
    }
   };
   await page.goto('http://monitor.test/');
-  await count(4);
-  const assertFlat=async()=>{assert.equal(await page.locator('#nodes .node-group-heading,#nodes [data-group-header]').count(),0);assert.deepEqual(await page.locator('#nodes [data-node]').evaluateAll(els=>els.map(el=>el.dataset.node)),['n-online','n-router','n-offline','n-pending'])};
+  await count(3);
+  const assertFlat=async()=>{assert.equal(await page.locator('#nodes .node-group-heading,#nodes [data-group-header]').count(),0);assert.deepEqual(await page.locator('#nodes [data-node]').evaluateAll(els=>els.map(el=>el.dataset.node)),['n-online','n-router','n-offline'])};
   await assertFlat();
-  await page.evaluate(()=>localStorage.setItem('monitor-collapsed-groups',JSON.stringify({'云服务器':true,'路由器':true})));await page.reload();await count(4);await assertFlat();
+  assert.equal(await page.locator('#total').innerText(),'3');assert.equal(await page.locator('#online').innerText(),'2');assert.equal(await page.locator('#offline').innerText(),'1');
+  firstReport=true;await page.reload();await page.waitForFunction(()=>document.querySelectorAll('#nodes [data-node]').length===4);assert.equal(await page.locator('#total').innerText(),'4');
+  firstReport=false;await page.reload();await count(3);await assertFlat();
+  await page.evaluate(()=>localStorage.setItem('monitor-collapsed-groups',JSON.stringify({'云服务器':true,'路由器':true})));await page.reload();await count(3);await assertFlat();
   for(const theme of ['glass','dark','light']){
    await page.locator('#theme-select').selectOption(theme);
    await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);
@@ -82,7 +85,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await click('[data-summary-filter="online"]');await count(2);
   await click('[data-summary-filter="offline"]');await count(1);
   await page.reload();await count(1);
-  await click('[data-summary-filter="all"]');await count(4);
+  await click('[data-summary-filter="all"]');await count(3);
   const assertCardHeader=async()=>{
    const failures=await page.locator('#nodes [data-node]').evaluateAll(cards=>{
     const failures=[];const overlap=(a,b)=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>.75&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>.75;
@@ -96,7 +99,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
      if(status.scrollWidth>status.clientWidth+1)failures.push(c.dataset.node+' clipped status text');
      if(c.dataset.node==='n-online'&&status.textContent!=='在线')failures.push('stale offline event overrides actual online status');
      if(c.dataset.node==='n-offline'){const t=c.innerText;if(status.textContent!=='离线'||(t.match(/最后在线/g)||[]).length!==1||t.includes('节点离线')||t.includes('上次在线')||!t.includes('CPU 使用率过高'))failures.push('offline duplicate or independent alert missing: '+t)}
-     if(c.dataset.node==='n-pending'&&(status.textContent!=='待接入'||c.innerText.includes('最后在线')||(c.innerText.match(/等待首次上报/g)||[]).length!==1))failures.push('pending state invalid');
+
     }return failures
    });assert.deepEqual(failures,[],label+' card header '+failures.join('; '));
   };
@@ -132,13 +135,13 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
    if(label==='desktop')await click('[data-layout="'+layout+'"].layout-button');else await page.locator('#mobile-layout-select').selectOption(layout);
    await page.waitForFunction(l=>document.getElementById('nodes').dataset.layout===l,layout);
    assert.match(await page.locator('#nodes [data-node="n-online"] .boot-card-line').innerText(),/3 次.*Server相关 1 次/);
-   assert.match(await page.locator('#nodes [data-node="n-pending"] .boot-card-line').innerText(),/暂无统计/);
+   assert.equal(await page.locator('#nodes [data-node="n-pending"]').count(),0);
    assert.match(await page.locator('#nodes [data-node="n-router"] .boot-card-line').innerText(),/0 次/);
    await checkOverflow('boot field '+layout);await assertCardHeader();await assertCardDensity();
   }
   assert.equal(requests.filter(r=>r.includes('/api/v1/boot-cycles')||r.includes('/api/v1/boot-stability')||r.includes('/api/v1/agent-stability')).length,0,'homepage must not fan out boot requests');
   assert.equal(await page.locator('#nodes .node-favorite-trigger,[data-node-filter="favorite"]').count(),0);
-  assert.deepEqual(await page.locator('#nodes [data-node]').evaluateAll(els=>els.map(el=>el.dataset.node)),['n-online','n-router','n-offline','n-pending']);
+  assert.deepEqual(await page.locator('#nodes [data-node]').evaluateAll(els=>els.map(el=>el.dataset.node)),['n-online','n-router','n-offline']);
   const info=page.locator('#nodes [data-node="n-online"] .node-info-trigger');
   await info.hover();
   if(width<780){assert.equal(await page.locator('#node-quick-info').isVisible(),false,'narrow hover must not open modal');assert.equal(await page.locator('#node-info-backdrop').isVisible(),false)}
@@ -162,14 +165,14 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   assert.equal(await page.locator('[data-view="settings"] + #nav-search-toggle').count(),1);
   await click('#nav-search-toggle');await page.locator('#node-search').fill('路由器');await count(1);await checkOverflow('search');
   await page.screenshot({path:path.join(out,label+'-search.png'),fullPage:true});
-  await page.keyboard.press('Escape');await count(4);assert.equal(await page.locator('#node-search').isVisible(),false);
-  await click('#nav-search-toggle');await page.locator('#node-search').fill('路由器');await count(1);await click('#nav-search-close');await count(4);
-  await click('[data-view="statistics"]');await click('#nav-search-toggle');assert.equal(await page.locator('#view-overview').isVisible(),true);await click('#nav-search-close');await count(4);
-  await click('[data-summary-filter="online"]');await count(2);await click('[data-summary-filter="all"]');await count(4);
-  assert.equal(await page.locator('#overview-ratio,.overview-quick-filters,[data-node-filter]').count(),0);assert.equal(await page.locator('[data-summary-filter]').count(),4);await page.waitForFunction(()=>document.getElementById('alert-count').textContent==='1');await click('[data-summary-filter="alert"]');await count(1);await click('[data-summary-filter="all"]');await count(4);
-  await page.waitForFunction(()=>document.getElementById('overview-month').textContent==='144 GB');assert.equal(await page.locator('.dashboard-toolbar-actions .overview-network-strip + .add-node-anchor').count(),1);await checkOverflow('consolidated overview toolbar');
+  await page.keyboard.press('Escape');await count(3);assert.equal(await page.locator('#node-search').isVisible(),false);
+  await click('#nav-search-toggle');await page.locator('#node-search').fill('路由器');await count(1);await click('#nav-search-close');await count(3);
+  await click('[data-view="statistics"]');await click('#nav-search-toggle');assert.equal(await page.locator('#view-overview').isVisible(),true);await click('#nav-search-close');await count(3);
+  await click('[data-summary-filter="online"]');await count(2);await click('[data-summary-filter="all"]');await count(3);
+  assert.equal(await page.locator('#overview-ratio,.overview-quick-filters,[data-node-filter]').count(),0);assert.equal(await page.locator('[data-summary-filter]').count(),4);await page.waitForFunction(()=>document.getElementById('alert-count').textContent==='1');await click('[data-summary-filter="alert"]');await count(1);await click('[data-summary-filter="all"]');await count(3);
+  await page.waitForFunction(()=>document.getElementById('overview-month').textContent==='108 GB');assert.equal(await page.locator('.dashboard-toolbar-actions .overview-network-strip + .add-node-anchor').count(),1);await checkOverflow('consolidated overview toolbar');
   const networkGeometry=await page.locator('.overview-network-strip').evaluate(el=>{const cells=[...el.children],r=cells.map(x=>x.getBoundingClientRect()),v=cells.map(x=>x.querySelector('strong').getBoundingClientRect());return {aligned:r.every(x=>Math.abs(x.top-r[0].top)<1)&&v.every(x=>Math.abs(x.top-v[0].top)<1),clipped:cells.some(x=>x.scrollWidth>x.clientWidth+2),coverage:!el.querySelector('#overview-month-coverage')}});assert.ok(networkGeometry.aligned&&!networkGeometry.clipped&&networkGeometry.coverage,label+' network totals '+JSON.stringify(networkGeometry));
-  await page.evaluate(()=>{sessionStorage.setItem('monitor-overview-filters',JSON.stringify({search:'not-found',group:'obsolete'}))});await page.reload();await count(4);assert.equal(await page.locator('#node-search').isVisible(),false);
+  await page.evaluate(()=>{sessionStorage.setItem('monitor-overview-filters',JSON.stringify({search:'not-found',group:'obsolete'}))});await page.reload();await count(3);assert.equal(await page.locator('#node-search').isVisible(),false);
   await click('[data-view="settings"]');await click('[data-settings-tab="appearance"]');await page.locator('#home-alert-first').check();await click('[data-view="overview"]');assert.equal(await page.locator('#nodes [data-node]').first().getAttribute('data-node'),'n-online');
   await click('[data-view="settings"]');await click('[data-settings-tab="appearance"]');await page.locator('#home-alert-first').uncheck();await click('[data-view="overview"]');await assertFlat();
   await page.locator('#nodes [data-node="n-online"] .identity-text').click();
@@ -193,11 +196,11 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   await page.waitForFunction(()=>document.getElementById('boot-stability-status').textContent.includes('部分数据不可用'));
   assert.match(await page.locator('#boot-stability-current').innerText(),/已恢复上报中断\s*3 次/);
   assert.match(await page.locator('#boot-stability-history').innerText(),/暂不可用/);failBootHistory=false;
-  await click('#detail-back');await page.locator('#nodes [data-node="n-pending"] .identity-text').click();await click('[data-detail-tab="network"]');
+  await click('#detail-back');await page.locator('#nodes [data-node="n-router"] .identity-text').click();await click('[data-detail-tab="network"]');
   await page.waitForFunction(()=>document.getElementById('boot-stability-status').textContent.startsWith('已更新'));
   assert.match(await page.locator('#boot-stability-current').innerText(),/尚无有效开机观测周期/);
   assert.doesNotMatch(await page.locator('#boot-stability-current').innerText(),/3 次/);
-  await checkOverflow('pending boot details');
+  await checkOverflow('unobserved boot details');
   await click('#detail-back');await page.locator('#nodes [data-node="n-router"] .identity-text').click();await click('[data-detail-tab="system"]');
   assert.match(await page.locator('#detail-addresses').innerText(),/203\.0\.113\.25/);
   assert.match(await page.locator('#detail-addresses').innerText(),/2001:db8:abcd:1234:5678:90ab:cdef:1234/);
@@ -219,7 +222,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   assert.match(await page.locator('#history-point').innerText(),/最高/);
   await checkPageThemes('statistics','#view-statistics .history-panel');await page.screenshot({path:path.join(out,label+'-statistics.png'),fullPage:true});
   await click('[data-view="alerts"]');await page.locator('.event-item').first().waitFor();await checkPageThemes('alerts','#view-alerts .event-item');
-  await click('[data-view="settings"]');await click('[data-settings-tab="nodes"]');await page.locator('#node-cost-summary .storage-kpi').first().waitFor();assert.equal(await page.locator('.row-group').count(),0);assert.match(await page.locator('#node-cost-summary').innerText(),/80.00 USD/);await checkOverflow('node management');
+  await click('[data-view="settings"]');await click('[data-settings-tab="nodes"]');await page.locator('#node-cost-summary .storage-kpi').first().waitFor();assert.equal(await page.locator('.row-group').count(),0);assert.match(await page.locator('#node-cost-summary').innerText(),/80.00 USD/);assert.match(await page.locator('#node-editor-list [data-edit-node="n-pending"]').innerText(),/等待首次上报/);await checkOverflow('node management');
   for(const theme of ['glass','dark','light']){
    await page.locator('#theme-select').selectOption(theme);await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);
    assert.equal(await page.locator('#node-editor-list .node-maintenance,#node-editor-list .node-edit-toggle').count(),0);
@@ -253,7 +256,7 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   assert.equal(requests.filter(r=>/node-rebind|node-manage/.test(r)).length,beforeMaintenance,'cancelled maintenance must not mutate');
 
   await click('[data-settings-tab="limits"]');await page.locator('#limit-name').selectOption('n-online');assert.equal(await page.locator('#limit-reset-day').inputValue(),'1');await page.locator('#limit-reset-day').fill('15');await click('#node-limits-form button[type="submit"]');await page.waitForFunction(()=>document.getElementById('limit-status').textContent==='已保存');assert.equal(limits['n-online'].reset_day,15);await page.waitForFunction(()=>document.getElementById('limit-reset-day').value==='15');await checkOverflow('billing cycle');
-  await click('[data-view="overview"]');await page.waitForFunction(()=>document.getElementById('overview-month').textContent==='144 GB');await page.locator('#nodes [data-node="n-online"] .identity-text').click();await page.waitForFunction(()=>document.getElementById('detail-network-info').textContent.includes('本期套餐流量'));assert.match(await page.locator('#detail-network-info').innerText(),/每月 15 日/);await checkOverflow('cycle detail');
+  await click('[data-view="overview"]');await page.waitForFunction(()=>document.getElementById('overview-month').textContent==='108 GB');await page.locator('#nodes [data-node="n-online"] .identity-text').click();await page.waitForFunction(()=>document.getElementById('detail-network-info').textContent.includes('本期套餐流量'));assert.match(await page.locator('#detail-network-info').innerText(),/每月 15 日/);await checkOverflow('cycle detail');
   await click('[data-view="settings"]');await click('[data-settings-tab="management"]');await page.waitForFunction(()=>!document.getElementById('management-save').disabled);await page.locator('#management-node').selectOption('n-router');await page.locator('#management-override').check();const policyGeometry=await page.locator('#management-form').evaluate(form=>{const cb=form.querySelector('#management-override'),r=cb.getBoundingClientRect(),label=cb.closest('label').querySelector('span').getBoundingClientRect(),input=form.querySelector('#management-cpu').getBoundingClientRect();return {checkbox:r.width>=14&&r.width<=20&&r.height>=14&&r.height<=20,inline:Math.abs((r.top+r.height/2)-(label.top+label.height/2))<5,field:input.height>=30&&input.height<=42,overflow:form.scrollWidth>form.clientWidth+2}});assert.ok(policyGeometry.checkbox&&policyGeometry.inline&&policyGeometry.field&&!policyGeometry.overflow,label+' settings geometry '+JSON.stringify(policyGeometry));await page.locator('#management-cpu').fill('75');await page.locator('#management-save').click();await page.waitForFunction(()=>document.getElementById('management-status').textContent.includes('已保存'));assert.equal(management.policies['n-router'].cpu_threshold,75);
   await page.waitForFunction(()=>document.getElementById('agent-op-availability').textContent.includes('不可用'));assert.equal(await page.locator('#agent-op-restart').isDisabled(),true);await page.waitForFunction(()=>document.getElementById('upgrade-summary').textContent.includes('旧版 4'));assert.equal(await page.locator('#upgrade-roster input:disabled').count(),4);assert.equal(await page.locator('#upgrade-submit').isDisabled(),true);await checkOverflow('node policy');await page.screenshot({path:path.join(out,label+'-node-policy.png'),fullPage:true});
   await page.locator('#management-node').selectOption('n-online');assert.equal(await page.locator('#management-override').isChecked(),false);await click('[data-settings-tab="storage"]');
