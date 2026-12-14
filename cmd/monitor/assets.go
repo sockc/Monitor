@@ -770,7 +770,20 @@ async function loadUptime(name){
 }
 function openNode(name){selectedNode=name;switchDetailTab('performance');switchView('detail');updateDetail();window.scrollTo(0,0)}
 function detailRow(label,value){return '<div><span class="muted">'+esc(label)+'</span><br><strong>'+esc(value)+'</strong></div>'}
-function updateDetail(){if(!selectedNode)return;const n=cachedNodes.find(x=>x.name===selectedNode);if(!n){$('detail-title').textContent='节点不存在';$('detail-status').textContent='此节点可能已删除';return}
+function renderFixedDisks(n){
+ const panel=$('detail-fixed-disks-panel'),root=$('detail-fixed-disks');
+ const disks=Array.isArray(n.fixed_disks)?n.fixed_disks.filter(d=>/^[A-Z]:$/.test(d.drive)&&Number.isFinite(d.total)&&Number.isFinite(d.used)&&d.total>0&&d.used>=0&&d.used<=d.total):[];
+ panel.hidden=!disks.length;root.replaceChildren();
+ for(const d of disks){
+  const cell=document.createElement('div'),label=document.createElement('small'),value=document.createElement('strong'),sub=document.createElement('small'),bar=document.createElement('progress');
+  const percent=d.used/d.total*100;
+  label.textContent=d.drive+' 固定卷';value.textContent=formatBytes(d.used)+' / '+formatBytes(d.total);
+  sub.textContent='剩余 '+formatBytes(d.total-d.used)+' · '+percent.toFixed(1)+'% 已用';
+  bar.max=100;bar.value=percent;bar.setAttribute('aria-label',d.drive+' 使用率');bar.style.width='100%';
+  cell.append(label,value,bar,sub);root.append(cell);
+ }
+}
+function updateDetail(){if(!selectedNode)return;const n=cachedNodes.find(x=>x.name===selectedNode);if(!n){renderFixedDisks({});$('detail-title').textContent='节点不存在';$('detail-status').textContent='此节点可能已删除';return}
 $('detail-title').textContent=n.display_name||n.name;$('detail-subtitle').textContent=[n.location,n.name].filter(Boolean).join(' · ');
 $('detail-status').dataset.state=n.online?'online':(!n.last_seen||Date.parse(n.last_seen)<=0?'pending':'offline');$('detail-status').textContent=n.online?'● 在线 · 监控数据实时更新':(!n.last_seen||Date.parse(n.last_seen)<=0?'◌ 等待首次上报':'● 离线 · 最后上报 '+new Date(n.last_seen).toLocaleString());
 const fresh=n.online&&n.network_checked_at&&Date.now()/1000-n.network_checked_at<180;
@@ -780,6 +793,7 @@ $('network-icmp-loss').textContent=fresh&&n.network_icmp_loss_percent!=null?Numb
 $('network-time').textContent=fresh?new Date(n.network_checked_at*1000).toLocaleTimeString():'暂无有效探测';
 
 $('detail-metrics').innerHTML=[['CPU',n.cpu,'cpu'],['内存',n.memory,'memory'],['磁盘',n.disk,'disk']].map(x=>{const value=Math.max(0,Math.min(100,Number(x[1])||0));return '<div class="detail-metric-'+x[2]+'"><small>'+x[0]+'</small><strong>'+(n.online?value.toFixed(1)+'%':'—')+'</strong><div class="detail-meter"><i style="width:'+(n.online?value:0)+'%"></i></div></div>'}).join('');
+renderFixedDisks(n);
 $('detail-info').innerHTML=detailRow('服务器位置',n.location||'尚未定位')+detailRow('位置来源',n.location_source==='manual'?'手动覆盖':n.location_source==='ip'?'公网 IP 自动识别':'未识别')+detailRow('定位 IP',n.public_ip||'—')+detailRow('公网 IPv4（出站）',n.public_ipv4||'未检测到')+detailRow('公网 IPv6（出站）',n.public_ipv6||'未检测到')+detailRow('主机名',n.hostname||'—')+detailRow('系统发行版',n.os||'—')+(n.temperature_c!=null?detailRow('CPU 温度',Number(n.temperature_c).toFixed(1)+' °C'):'')+(n.os&&n.os.startsWith('OpenWrt')?detailRow('Overlay 可写剩余',formatBytes(Math.max(0,n.disk_total-n.disk_used))):'')+detailRow('Agent 版本',n.agent_version||'未上报')+detailRow('CPU 逻辑核心',n.cpu_cores>0?n.cpu_cores+' C':'—')+detailRow('CPU 型号',n.cpu_model||'—')+detailRow('负载 1/5/15 分钟',[n.load1,n.load5,n.load15].every(x=>x!==undefined)?[n.load1,n.load5,n.load15].map(x=>Number(x).toFixed(2)).join(' / '):'—')+detailRow('Swap',n.swap_total>0?capacity(n.swap_used)+' / '+capacity(n.swap_total):'无或未上报')+detailRow('内存使用',n.memory_total>0?capacity(n.memory_used)+' / '+capacity(n.memory_total):'—')+detailRow('磁盘使用',n.disk_total>0?capacity(n.disk_used)+' / '+capacity(n.disk_total):'—')+detailRow('架构',n.arch||'—')+detailRow('运行时长',n.uptime?Math.floor(n.uptime/86400)+' 天':'—')+detailRow('最后上报',n.last_seen?new Date(n.last_seen).toLocaleString():'—')+(n.notes?detailRow('备注',n.notes):'');
 const p=trafficPeriods[n.name];$('detail-network-info').innerHTML=detailRow('实时下载',n.online?formatBytes(n.rx_speed)+'/s':'—')+detailRow('实时上传',n.online?formatBytes(n.tx_speed)+'/s':'—')+(n.wan_interface?detailRow('WAN 接口',n.wan_interface):'')+(n.wan6_interface?detailRow('WAN6 接口',n.wan6_interface):'')+(n.wan_uptime!=null?detailRow('WAN 连接时长（最近接口查询）',stabilityDuration(n.wan_uptime)):'')+(n.lan_neighbors!=null?detailRow('LAN IPv4 已解析邻居',n.lan_neighbors):'')+(n.conntrack_count!=null?detailRow('连接跟踪',n.conntrack_count+(n.conntrack_max!=null?' / '+n.conntrack_max:'')):'')+(n.conntrack_count!=null&&n.conntrack_max>0?detailRow('连接跟踪使用率',(100*n.conntrack_count/n.conntrack_max).toFixed(1)+'%'):'')+detailRow('累计接收（网卡计数）',formatBytes(n.rx_bytes))+detailRow('累计发送（网卡计数）',formatBytes(n.tx_bytes))+detailRow('今日流量',p&&p.has_samples?formatBytes(p.today_rx+p.today_tx):'—')+detailRow('本月流量',p&&p.has_samples?formatBytes(p.month_rx+p.month_tx):'—')+ (p&&Number(p.reset_day)>1?detailRow('本期套餐流量',p.cycle_has_samples?formatBytes((Number(p.cycle_rx)||0)+(Number(p.cycle_tx)||0)):'—')+detailRow('套餐重置日','每月 '+p.reset_day+' 日（短月取月末）')+detailRow('套餐周期',cycleDate(p.cycle_start,p.timezone)+' 至 '+cycleDate(p.cycle_end,p.timezone)+'（不含结束日）'):'')+detailRow('统计时区',p?p.timezone||'UTC':'UTC')+detailRow('月流量额度',p&&p.quota_gb>0?p.quota_gb+' GB':'未设置')+detailRow('磁盘读取',n.online?formatBytes(n.disk_read_speed)+'/s':'—')+detailRow('磁盘写入',n.online?formatBytes(n.disk_write_speed)+'/s':'—');
 }

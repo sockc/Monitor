@@ -58,6 +58,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
  </div>
  <div class="detail-pane" id="detail-system" role="tabpanel" hidden>
   <section class="history-panel ui-panel"><div class="panel-title"><div><h3>系统与硬件</h3><p class="muted">操作系统、主机、Agent 与资源配置</p></div></div><div id="detail-info" class="detail-data-grid"></div></section>
+  <section class="history-panel ui-panel" id="detail-fixed-disks-panel" hidden><div class="panel-title"><div><h3>固定磁盘</h3><p class="muted">各盘符独立统计，不改变系统盘告警</p></div></div><div id="detail-fixed-disks" class="detail-data-grid"></div></section>
  </div>
 </section>
 <section class="view" id="view-alerts" hidden>
