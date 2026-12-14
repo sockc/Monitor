@@ -392,7 +392,6 @@ function updateOverviewNetwork(){
  const live=cachedNodes.filter(n=>n.online),sum=(xs,key)=>xs.reduce((v,n)=>v+Math.max(0,Number(n[key])||0),0),covered=cachedNodes.map(n=>trafficPeriods[n.name]).filter(p=>p&&p.has_samples);
  $('overview-rx').textContent=cachedNodes.length?compactSpeed(sum(live,'rx_speed')):'—';$('overview-tx').textContent=cachedNodes.length?compactSpeed(sum(live,'tx_speed')):'—';
  $('overview-month').textContent=covered.length?planAmountGB((sum(covered,'month_rx')+sum(covered,'month_tx'))/1000000000):'—';
- $('overview-month-coverage').textContent=covered.length+' / '+cachedNodes.length+' 台有统计';
 }
 function nodeOrder(a,b){const aa=Number(a.sort_order)>0?Number(a.sort_order):10000,bb=Number(b.sort_order)>0?Number(b.sort_order):10000;return aa-bb||(a.display_name||a.hostname||a.name).localeCompare(b.display_name||b.hostname||b.name,'zh-Hans-CN')}
 function cycleDate(seconds,zone){try{return new Intl.DateTimeFormat("zh-CN",{timeZone:zone||"UTC",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(Number(seconds)*1000))}catch(e){return "—"}}

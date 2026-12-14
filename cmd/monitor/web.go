@@ -15,7 +15,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
   <div class="dashboard-toolbar-head">
    <div class="toolbar-label"><h3>服务器列表</h3><span id="node-visible-count" class="muted">—</span></div>
    <div class="dashboard-toolbar-actions">
-    <div class="overview-network-strip" aria-label="全局网络汇总"><div class="network-total network-rx"><span>↓ 下载</span><strong id="overview-rx">—</strong></div><div class="network-total network-tx"><span>↑ 上传</span><strong id="overview-tx">—</strong></div><div class="network-total network-month" title="各节点按配置时区统计的自然月采样流量之和；不受套餐重置日影响；共享链路可能重复计算"><span>本月流量</span><strong id="overview-month">—</strong><small id="overview-month-coverage">等待统计</small></div></div>
+    <div class="overview-network-strip" aria-label="全局网络汇总"><div class="network-total network-rx"><span>↓ 下载</span><strong id="overview-rx">—</strong></div><div class="network-total network-tx"><span>↑ 上传</span><strong id="overview-tx">—</strong></div><div class="network-total network-month" title="各节点按配置时区统计的自然月采样流量之和；不受套餐重置日影响；共享链路可能重复计算"><span>本月流量</span><strong id="overview-month">—</strong></div></div>
     <div class="add-node-anchor"><button type="button" class="primary-btn" id="add-node" aria-expanded="false" aria-controls="add-menu">＋ 添加</button></div>
     <div class="layout-switch" role="group" aria-label="服务器显示方式"><button type="button" class="layout-button" data-layout="cards">标准</button><button type="button" class="layout-button active" data-layout="compact">紧凑</button><button type="button" class="layout-button" data-layout="list">列表</button><select id="mobile-layout-select" aria-label="服务器显示方式"><option value="cards">标准</option><option value="compact" selected>紧凑</option><option value="list">列表</option></select></div>
    </div>
@@ -145,7 +145,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
     </section>
        <section class="settings-card"><div class="settings-card-heading"><div><h3>Telegram 通知</h3><p class="muted">复用现有告警及维护静默规则。Bot Token 仅用于服务端发送，不回显。</p></div><button type="button" class="subtle-btn" id="telegram-refresh">刷新</button></div>
      <form id="telegram-form" class="settings-form" autocomplete="off">
-      <label class="form-field"><span>启用通知</span><input type="checkbox" id="telegram-enabled"></label>
+      <label class="form-field form-wide settings-check"><input type="checkbox" id="telegram-enabled"><span>启用 Telegram 通知</span></label>
       <label class="form-field"><span>Bot Token</span><input type="password" id="telegram-token" maxlength="160" autocomplete="new-password" placeholder="留空保留已保存凭据"><small id="telegram-configured"></small></label>
       <label class="form-field"><span>Chat ID</span><input type="text" id="telegram-chat" maxlength="20" autocomplete="off" placeholder="-100…"></label>
       <div class="form-actions"><button type="submit" class="primary-btn">保存通知设置</button><button type="button" id="telegram-test" class="subtle-btn" disabled>测试发送</button><button type="button" id="telegram-clear" class="danger-btn" disabled>清除凭据</button><span id="telegram-status" class="form-feedback" role="status"></span></div>
@@ -156,7 +156,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
    <div class="settings-pane" id="settings-management" role="tabpanel" hidden>
     <div class="settings-pane-heading"><div><h2>节点策略</h2><p class="muted">单节点告警配置及限时维护，不影响实时监控、流量和历史数据。</p></div><button type="button" id="management-refresh" class="subtle-btn">刷新</button></div>
     <section class="settings-card"><div class="settings-card-heading"><h3>独立告警与维护窗口</h3></div><form id="management-form" class="settings-form">
-    <label class="form-field form-wide"><span>选择服务器</span><select id="management-node"></select></label><label class="form-field form-wide"><span><input id="management-override" type="checkbox"> 使用独立资源告警阈值</span></label>
+    <label class="form-field form-wide"><span>选择服务器</span><select id="management-node"></select></label><label class="form-field form-wide settings-check"><input id="management-override" type="checkbox"><span>使用独立资源告警阈值</span></label>
     <label class="form-field"><span>离线判定（秒）</span><input id="management-offline" type="number" min="30" max="3600" required></label><label class="form-field"><span>持续时间（秒）</span><input id="management-duration" type="number" min="30" max="3600" required></label>
     <label class="form-field"><span>CPU（%）</span><input id="management-cpu" type="number" min="1" max="100" step="0.1" required></label><label class="form-field"><span>内存（%）</span><input id="management-memory" type="number" min="1" max="100" step="0.1" required></label><label class="form-field"><span>磁盘（%）</span><input id="management-disk" type="number" min="1" max="100" step="0.1" required></label>
     <label class="form-field form-wide"><span>维护结束时间（本地时间）</span><input id="management-until" type="datetime-local"><small id="management-current">留空结束维护，最长7天。</small></label><div class="form-wide field-hint">维护期间暂停离线、CPU、内存、磁盘、网络告警的评估和通知；已有未恢复事件保留，流量与到期提醒继续运行。结束后按实际状态恢复评估。所有阈值仍使用全局 Webhook。</div>
