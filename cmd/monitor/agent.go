@@ -15,6 +15,7 @@ import (
  "time"
 
  "github.com/sockc/Monitor/internal/netprobe"
+ "github.com/sockc/Monitor/internal/publicip"
  "github.com/sockc/Monitor/internal/agentstability"
 )
 func runAgent(server,name,token string,interval time.Duration){runAgentContext(context.Background(),server,name,token,interval)}
@@ -29,22 +30,19 @@ func runAgentContext(parent context.Context,server,name,token string,interval ti
  probe.Start(parent,server)
  geoEnabled:=os.Getenv("MONITOR_GEO_ENABLED")!="0"
  ipEnabled:=os.Getenv("MONITOR_IP_DETECTION_ENABLED")!="0"
- type netSnapshot struct{geo agentGeo;ipv4 string;ipv6 string}
+ type netSnapshot struct{geo agentGeo}
  var mu sync.RWMutex
  current:=netSnapshot{}
  // Outbound HTTP checks are intentionally independent of telemetry samples.
  // Avoid delaying the five-second metrics loop on slow or broken IPv6 routes.
- if geoEnabled||ipEnabled{go func(){
+ ipSampler:=publicip.NewSampler()
+ if ipEnabled{ipSampler.Start(parent,monitorVersion)}
+ if geoEnabled{go func(){
   for {
    if parent.Err()!=nil{return}
    mu.RLock();next:=current;mu.RUnlock()
    if geoEnabled {
     if discovered,err:=lookupAgentGeoContext(parent,client);err==nil{next.geo=discovered}else{log.Printf("auto location: %v",err)}
-   }
-   if ipEnabled {
-    next.ipv4="";next.ipv6=""
-    if ip,err:=lookupOutboundIPContext(parent,"4");err==nil{next.ipv4=ip}else{log.Printf("IPv4 outbound detection: %v",err)}
-    if ip,err:=lookupOutboundIPContext(parent,"6");err==nil{next.ipv6=ip}else{log.Printf("IPv6 outbound detection: %v",err)}
    }
    if parent.Err()!=nil{return}
    mu.Lock();current=next;mu.Unlock()
@@ -58,7 +56,7 @@ func runAgentContext(parent context.Context,server,name,token string,interval ti
   attempt:=time.Now()
   mu.RLock();snapshot:=current;mu.RUnlock()
   sample.PublicIP=snapshot.geo.IP;sample.AutoLocation=snapshot.geo.Location;sample.CountryCode=snapshot.geo.CountryCode
-  sample.PublicIPv4=snapshot.ipv4;sample.PublicIPv6=snapshot.ipv6
+  ips:=ipSampler.Snapshot();sample.PublicIPv4=ips.IPv4;sample.PublicIPv6=ips.IPv6
   quality:=probe.Snapshot();sample.NetworkRTTMS=quality.RTTMS;sample.NetworkFailurePercent=quality.FailurePercent;sample.NetworkICMPLossPercent=quality.ICMPLossPercent;sample.NetworkCheckedAt=quality.CheckedAt
   b,e:=json.Marshal(sample);if e!=nil{return false}
   ctx,cancel:=context.WithTimeout(parent,10*time.Second);defer cancel()

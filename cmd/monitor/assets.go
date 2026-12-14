@@ -9,8 +9,9 @@ func staticHandler() http.Handler {
  return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if strings.HasPrefix(r.URL.Path,"/static/flags/"){serveFlagSVG(w,r);return}
   switch r.URL.Path{
-  case "/static/style.css":w.Header().Set("Content-Type","text/css; charset=utf-8");w.Write([]byte(styleCSS));w.Write([]byte(mobileRefinementCSS));w.Write([]byte(uiInteractionCSS));w.Write([]byte(uiV015CSS));w.Write([]byte(uiV017CSS));w.Write([]byte(uiV018CSS));w.Write([]byte(uiV020CSS));w.Write([]byte(uiV021CSS))
-  case "/static/auth.css":w.Header().Set("Content-Type","text/css; charset=utf-8");w.Write([]byte(authV020CSS))
+  case "/static/monitor.svg":w.Header().Set("Content-Type","image/svg+xml");w.Header().Set("Cache-Control","public, max-age=86400");w.Header().Set("X-Content-Type-Options","nosniff");w.Write([]byte(monitorBrandSVG))
+  case "/static/style.css":w.Header().Set("Content-Type","text/css; charset=utf-8");w.Write([]byte(styleCSS));w.Write([]byte(mobileRefinementCSS));w.Write([]byte(uiInteractionCSS));w.Write([]byte(uiV015CSS));w.Write([]byte(uiV017CSS));w.Write([]byte(uiV018CSS));w.Write([]byte(uiV020CSS));w.Write([]byte(uiV021CSS));w.Write([]byte(monitorBrandCSS))
+  case "/static/auth.css":w.Header().Set("Content-Type","text/css; charset=utf-8");w.Write([]byte(authV020CSS));w.Write([]byte(monitorAuthBrandCSS))
   case "/static/app.js":w.Header().Set("Content-Type","application/javascript; charset=utf-8");w.Write([]byte(appJS))
   default:http.NotFound(w,r)
   }
