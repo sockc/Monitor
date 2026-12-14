@@ -5,6 +5,9 @@ package main
 import (
  "context"
  "log"
+ "io"
+ "os"
+ "path/filepath"
  "time"
 
  "golang.org/x/sys/windows/svc"
@@ -40,6 +43,15 @@ func runAgentPlatform(server,name,token string,interval time.Duration){
  isService,e:=svc.IsWindowsService()
  if e!=nil{log.Fatalf("detect Windows service: %v",e)}
  if isService{
+  if dir:=os.Getenv("ProgramData");dir!=""{
+   // Use the installer-protected directory; never create a new unprotected one.
+   writer,err:=openBoundedAgentLog(filepath.Join(dir,"Monitor","agent.log"),1024*1024)
+   if err==nil{
+    previous:=log.Writer()
+    log.SetOutput(writer)
+    defer func(){log.SetOutput(previous);_ = writer.Close()}()
+   }else{log.SetOutput(io.Discard);defer log.SetOutput(os.Stderr)}
+  }
   if e=svc.Run("MonitorAgent",&monitorAgentService{server:server,name:name,token:token,interval:interval});e!=nil{log.Fatalf("Windows service failed: %v",e)}
   return
  }
