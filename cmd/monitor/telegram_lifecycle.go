@@ -7,6 +7,9 @@ import (
 
 func lifecycleTelegramLabel(kind string)string{
  switch kind{
+ case "ipv4_changed":return "公网 IPv4 变化"
+ case "ipv6_changed":return "公网 IPv6 地址变化"
+ case "ipv6_prefix_changed":return "公网 IPv6 /64 前缀变化"
  case "reboot":return "检测到节点重启"
  case "upgrade_succeeded":return "Agent 升级成功"
  case "upgrade_failed":return "Agent 升级失败"

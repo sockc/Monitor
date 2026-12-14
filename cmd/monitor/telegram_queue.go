@@ -14,6 +14,9 @@ func telegramSchema(db *sql.DB)error{
   "CREATE TABLE IF NOT EXISTS telegram_settings (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, token TEXT NOT NULL, chat_id TEXT NOT NULL, revision INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS telegram_deliveries (id INTEGER PRIMARY KEY AUTOINCREMENT, event_id INTEGER NOT NULL, node TEXT NOT NULL, kind TEXT NOT NULL, phase TEXT NOT NULL, revision INTEGER NOT NULL, created INTEGER NOT NULL, next_attempt INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'pending', http_status INTEGER NOT NULL DEFAULT 0, finished INTEGER NOT NULL DEFAULT 0, UNIQUE(event_id,phase,revision))",
   "CREATE TABLE IF NOT EXISTS telegram_lifecycle (id INTEGER PRIMARY KEY AUTOINCREMENT,node TEXT NOT NULL,kind TEXT NOT NULL,source TEXT NOT NULL,created INTEGER NOT NULL,UNIQUE(node,kind,source))",
+  "CREATE TABLE IF NOT EXISTS telegram_network_settings(id INTEGER PRIMARY KEY CHECK(id=1),ipv4 INTEGER NOT NULL DEFAULT 0,ipv6_mode TEXT NOT NULL DEFAULT 'off',wan INTEGER NOT NULL DEFAULT 0)",
+  "INSERT OR IGNORE INTO telegram_network_settings(id) VALUES(1)",
+  "CREATE TABLE IF NOT EXISTS telegram_ip_state(node TEXT NOT NULL,kind TEXT NOT NULL,stable TEXT NOT NULL,candidate TEXT NOT NULL,observations INTEGER NOT NULL,PRIMARY KEY(node,kind))",
   "CREATE INDEX IF NOT EXISTS telegram_deliveries_due ON telegram_deliveries(state,next_attempt,id)",
  }{if _,e:=db.Exec(q);e!=nil{return e}}
  return nil
