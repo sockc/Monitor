@@ -36,7 +36,7 @@ func validIPFamily(raw string,family int)bool{
  return false
 }
 
-const monitorVersion="v0.9.26"
+const monitorVersion="v0.9.27"
 type Sample struct {
  Name string `json:"name"`
  Hostname string `json:"hostname"`
@@ -53,6 +53,10 @@ type Sample struct {
  WANInterface string `json:"wan_interface,omitempty"`
  WAN6Interface string `json:"wan6_interface,omitempty"`
  OverlayFree uint64 `json:"overlay_free,omitempty"`
+ WANUptime *uint64 `json:"wan_uptime,omitempty"`
+ LANNeighbors *uint64 `json:"lan_neighbors,omitempty"`
+ ConntrackCount *uint64 `json:"conntrack_count,omitempty"`
+ ConntrackMax *uint64 `json:"conntrack_max,omitempty"`
  PublicIP string `json:"public_ip,omitempty"`
  AutoLocation string `json:"auto_location,omitempty"`
  CountryCode string `json:"country_code,omitempty"`
@@ -69,6 +73,7 @@ type Sample struct {
  DiskWriteBytes uint64 `json:"disk_write_bytes,omitempty"`
  MemoryTotal uint64 `json:"memory_total,omitempty"`
  MemoryUsed uint64 `json:"memory_used,omitempty"`
+ FixedDisks []FixedDisk `json:"fixed_disks,omitempty"`
  DiskTotal uint64 `json:"disk_total,omitempty"`
  DiskUsed uint64 `json:"disk_used,omitempty"`
  CPU float64 `json:"cpu"`
@@ -151,6 +156,7 @@ func main(){
   var sample Sample
   if e:=json.NewDecoder(r.Body).Decode(&sample);e!=nil{http.Error(w,"invalid JSON",400);return}
   if len(sample.Name)<1||len(sample.Name)>100||sample.CPU<0||sample.CPU>100||sample.Memory<0||sample.Memory>100||sample.Disk<0||sample.Disk>100||sample.CPUCores<0||sample.CPUCores>4096||sample.MemoryUsed>sample.MemoryTotal||sample.DiskUsed>sample.DiskTotal||sample.SwapUsed>sample.SwapTotal||(sample.TemperatureC!=nil&&(*sample.TemperatureC<=0||*sample.TemperatureC>125))||len(sample.WANInterface)>32||len(sample.WAN6Interface)>32||(sample.NetworkRTTMS!=nil&&(*sample.NetworkRTTMS<0||*sample.NetworkRTTMS>5000))||(sample.NetworkFailurePercent!=nil&&(*sample.NetworkFailurePercent<0||*sample.NetworkFailurePercent>100))||(sample.NetworkICMPLossPercent!=nil&&(*sample.NetworkICMPLossPercent<0||*sample.NetworkICMPLossPercent>100))||len(sample.CPUModel)>256||len(sample.AgentVersion)>32||len([]rune(sample.AutoLocation))>140||len(sample.PublicIP)>45||len(sample.CountryCode)>2||len(sample.PublicIPv4)>15||len(sample.PublicIPv6)>45||(sample.PublicIPv4!=""&&!validIPFamily(sample.PublicIPv4,4))||(sample.PublicIPv6!=""&&!validIPFamily(sample.PublicIPv6,6)){http.Error(w,"invalid sample",400);return}
+  if !validFixedDisks(sample.FixedDisks){http.Error(w,"invalid fixed disks",400);return}
   if sample.BootID!=""&&!validStabilityBootID(sample.BootID){http.Error(w,"invalid boot id",400);return}
   if sample.ReportIntervalSeconds<0||sample.ReportIntervalSeconds>86400{sample.ReportIntervalSeconds=0}
   // Keep deletion/rebinding and publication of the committed sample ordered.
@@ -169,6 +175,7 @@ func main(){
  registerServerObservation(mux,s,authorized)
  registerAgentStability(mux,s,key,authorized)
  registerManagementPolicy(mux,s,authorized)
+ registerTelegram(mux,s.db,authorized)
  registerAgentOperations(mux,s,authorized)
  registerAgentUpgrades(mux,s,authorized)
  registerWebBackups(mux,s.db,*dbpath,authorized)
@@ -384,7 +391,7 @@ func main(){
   s.RLock();out:=make([]map[string]any,0,len(s.Nodes))
   bootCards,bootErr:=readBootCardSummaries(r.Context(),s.db)
   if bootErr!=nil{bootCards=nil;log.Printf("boot card summary: %v",bootErr)}
-  for _,n:=range s.Nodes{p,exists:=profiles[n.Name];if !exists{p=defaultNodeProfile()};country:=p.CountryCode;if country==""{country=geo[n.Name][2]};out=append(out,map[string]any{"profile":p,"country_code":country,"name":n.Name,"display_name":meta[n.Name][0],"sort_order":sortOrders[n.Name],"group":meta[n.Name][1],"location":func()string{if meta[n.Name][2]!=""{return meta[n.Name][2]};return geo[n.Name][1]}(),"manual_location":meta[n.Name][2],"auto_location":geo[n.Name][1],"public_ip":geo[n.Name][0],"public_ipv4":n.PublicIPv4,"public_ipv6":n.PublicIPv6,"location_source":func()string{if meta[n.Name][2]!=""{return "manual"};if geo[n.Name][1]!=""{return "ip"};return "unknown"}(),"notes":meta[n.Name][3],"hostname":n.Hostname,"os":n.OS,"arch":n.Arch,"cpu":n.CPU,"cpu_cores":n.CPUCores,"cpu_model":n.CPUModel,"agent_version":n.AgentVersion,"load1":n.Load1,"load5":n.Load5,"load15":n.Load15,"swap_total":n.SwapTotal,"swap_used":n.SwapUsed,"disk_read_speed":n.DiskReadSpeed,"disk_write_speed":n.DiskWriteSpeed,"memory_total":n.MemoryTotal,"memory_used":n.MemoryUsed,"disk_total":n.DiskTotal,"disk_used":n.DiskUsed,"memory":n.Memory,"disk":n.Disk,"rx_bytes":n.RxBytes,"tx_bytes":n.TxBytes,"uptime":n.Uptime,"boot_stability":bootCards[n.Name],"rx_speed":n.RxSpeed,"tx_speed":n.TxSpeed,"boot_time":bootTimeFromSample(n.Sample),"network_rtt_ms":n.NetworkRTTMS,"network_failure_percent":n.NetworkFailurePercent,"network_icmp_loss_percent":n.NetworkICMPLossPercent,"network_checked_at":n.NetworkCheckedAt,"temperature_c":n.TemperatureC,"wan_interface":n.WANInterface,"wan6_interface":n.WAN6Interface,"overlay_free":n.OverlayFree,"last_seen":n.LastSeen,"online":time.Since(n.LastSeen)<30*time.Second})};s.RUnlock()
+  for _,n:=range s.Nodes{p,exists:=profiles[n.Name];if !exists{p=defaultNodeProfile()};country:=p.CountryCode;if country==""{country=geo[n.Name][2]};out=append(out,map[string]any{"profile":p,"country_code":country,"name":n.Name,"display_name":meta[n.Name][0],"sort_order":sortOrders[n.Name],"group":meta[n.Name][1],"location":func()string{if meta[n.Name][2]!=""{return meta[n.Name][2]};return geo[n.Name][1]}(),"manual_location":meta[n.Name][2],"auto_location":geo[n.Name][1],"public_ip":geo[n.Name][0],"public_ipv4":n.PublicIPv4,"public_ipv6":n.PublicIPv6,"location_source":func()string{if meta[n.Name][2]!=""{return "manual"};if geo[n.Name][1]!=""{return "ip"};return "unknown"}(),"notes":meta[n.Name][3],"hostname":n.Hostname,"os":n.OS,"arch":n.Arch,"cpu":n.CPU,"cpu_cores":n.CPUCores,"cpu_model":n.CPUModel,"agent_version":n.AgentVersion,"load1":n.Load1,"load5":n.Load5,"load15":n.Load15,"swap_total":n.SwapTotal,"swap_used":n.SwapUsed,"disk_read_speed":n.DiskReadSpeed,"disk_write_speed":n.DiskWriteSpeed,"memory_total":n.MemoryTotal,"memory_used":n.MemoryUsed,"fixed_disks":n.FixedDisks,"disk_total":n.DiskTotal,"disk_used":n.DiskUsed,"memory":n.Memory,"disk":n.Disk,"rx_bytes":n.RxBytes,"tx_bytes":n.TxBytes,"uptime":n.Uptime,"boot_stability":bootCards[n.Name],"rx_speed":n.RxSpeed,"tx_speed":n.TxSpeed,"boot_time":bootTimeFromSample(n.Sample),"network_rtt_ms":n.NetworkRTTMS,"network_failure_percent":n.NetworkFailurePercent,"network_icmp_loss_percent":n.NetworkICMPLossPercent,"network_checked_at":n.NetworkCheckedAt,"temperature_c":n.TemperatureC,"wan_interface":n.WANInterface,"wan6_interface":n.WAN6Interface,"overlay_free":n.OverlayFree,"wan_uptime":n.WANUptime,"lan_neighbors":n.LANNeighbors,"conntrack_count":n.ConntrackCount,"conntrack_max":n.ConntrackMax,"last_seen":n.LastSeen,"online":time.Since(n.LastSeen)<30*time.Second})};s.RUnlock()
   w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");json.NewEncoder(w).Encode(out)
  })
  mux.HandleFunc("/",func(w http.ResponseWriter,r *http.Request){
@@ -404,10 +411,11 @@ func main(){
  if e=observeServerRuntime(runtimeCtx,db,time.Now(),"start");e!=nil{log.Printf("server observation start: %v",e)}
  runtimeCancel()
  var background sync.WaitGroup
- background.Add(5)
+ background.Add(6)
  go func(){defer background.Done();runServerObservation(ctx,db)}()
  go func(){defer background.Done();t:=time.NewTicker(15*time.Second);defer t.Stop();for{select{case <-ctx.Done():return;case now:=<-t.C:s.Lock();fc,cancel:=context.WithTimeout(ctx,5*time.Second);if e:=s.resources.flush(fc,s.db,now,false);e!=nil&&ctx.Err()==nil{log.Printf("resource history flush: %v",e)};cancel();s.Unlock()}}}()
  go func(){defer background.Done();startAlertLoop(ctx,s)}()
+ go func(){defer background.Done();runTelegramQueue(ctx,s.db)}()
  // Full snapshots are only a compatibility fallback; normal current state is memory-first.
  go func(){defer background.Done();t:=time.NewTicker(5*time.Minute);defer t.Stop();for {
   select {case <-ctx.Done():return;case <-t.C:if e:=s.save();e!=nil{log.Printf("save: %v",e)}}

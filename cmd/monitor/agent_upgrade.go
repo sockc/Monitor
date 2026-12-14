@@ -122,7 +122,11 @@ func(u *upgradeService) receipt(ctx context.Context,p upgradeReceipt,hash string
  if a.State==p.Outcome{return nil} // exact duplicate receipt
  if a.State!="dispatched"||now>=a.Deadline{return errUpgradeConflict}
  if p.Outcome=="succeeded"{n,ok:=u.s.Nodes[p.Name];if !ok||n.AgentVersion!=a.Target||n.LastSeen.Unix()<=a.Updated||now-n.LastSeen.Unix()>45{return errUpgradeConflict}}
- _,e=u.s.db.ExecContext(ctx,"UPDATE agent_upgrade_job SET state=?,updated=? WHERE id=? AND state='dispatched'",p.Outcome,now,a.ID);return e
+ tx,e:=u.s.db.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback()
+ result,e:=tx.ExecContext(ctx,"UPDATE agent_upgrade_job SET state=?,updated=? WHERE id=? AND state='dispatched'",p.Outcome,now,a.ID);if e!=nil{return e}
+ count,e:=result.RowsAffected();if e!=nil{return e};if count!=1{return errUpgradeConflict}
+ if e=enqueueLifecycleTelegramTx(ctx,tx,a.Node,"upgrade_"+p.Outcome,a.ID,now);e!=nil{return e}
+ return tx.Commit()
 }
 func(u *upgradeService) inventory(ctx context.Context,now int64)([]UpgradeNode,[]UpgradeJob,error){
  nodes:=[]UpgradeNode{};for name,n:=range u.s.Nodes{nodes=append(nodes,u.nodeStatus(ctx,name,n,now))}

@@ -1,4 +1,4 @@
-# Windows Agent (V0.9.16.1)
+# Windows Agent (V0.9.27)
 
 Windows x64 Agent reports to the **existing Linux Monitor Server**. Windows Server mode is not a supported deployment.
 
@@ -6,7 +6,7 @@ Windows x64 Agent reports to the **existing Linux Monitor Server**. Windows Serv
 
 - Windows 10/11 x64 or Windows Server 2019/2022/2025 x64
 - Administrator PowerShell 5.1+; outbound HTTPS (443) access to the Monitor Server and GitHub Releases
-- Monitor Server upgraded to V0.9.16.1 to show the Windows install option
+- Monitor Server upgraded to V0.9.27 to show the Windows install option
 
 ## First installation
 
@@ -29,16 +29,16 @@ Retrieve the official PowerShell script from `https://raw.githubusercontent.com/
 
 Upgrades preserve the existing credentials, identity, and historical data. Uninstall stops/removes the service but retains installed files and credentials by default. Deleting a node in the Monitor Web UI is separate and **can delete monitoring history**.
 
-## Agent metrics in V0.9.16.1
+## Agent metrics in V0.9.27
 
 - CPU utilization: Win32 GetSystemTimes delta
 - Physical memory: GlobalMemoryStatusEx
 - System drive (normally C:) usage: GetDiskFreeSpaceExW
-- Network cumulative Ethernet bytes: Windows `netstat -e`; this is *not per-interface* and may omit virtual adapters
+- Native 64-bit interface counters from GetBestInterfaceEx/GetIfEntry2; route selection probes the routing table without sending packets, and interface changes reset the traffic baseline.
 - System uptime: GetTickCount64
 - Hostname, CPU model, architecture, and outgoing IPv4/IPv6 detection
 
-Windows load averages and total disk I/O are not reported by this initial agent. Separate volumes (D:/E:) and per-adapter counters are planned for a later release.
+Windows load averages and total disk I/O are not reported. Fixed volumes (C:/D:/E:) are displayed in node details without changing the existing system-drive alert. Service recovery restarts after 5, 15 and 60 seconds; logs are stored in the protected ProgramData Monitor directory with two generations of up to 1 MiB each. Failed upgrade attempts restore the previous executable when possible.
 
 ## Troubleshooting
 
@@ -50,4 +50,4 @@ Test-NetConnection your-monitor-domain.example -Port 443
 
 If the service fails to start, check **Event Viewer -> Windows Logs -> System** for Service Control Manager errors. The service's credential file and downloaded binary are separate. Windows Agent uses the same HTTPS ingest API as Linux and does not require any inbound firewall rule.
 
-The CI workflow validates PowerShell syntax and cross-compiles the Windows EXE, but the first Windows release still warrants a real-machine smoke test on both desktop and Windows Server.
+The CI workflow validates PowerShell syntax and cross-compiles the Windows EXE, but this release still warrants a real-machine smoke test on both desktop and Windows Server.

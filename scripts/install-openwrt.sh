@@ -1,5 +1,15 @@
 #!/bin/sh
 set -eu
+# Select only explicitly built Linux ABIs; do not guess ARMv5/v6 or MIPS.
+detect_arch() {
+ case "$(uname -m)" in
+  aarch64|arm64) echo arm64 ;;
+  x86_64|amd64) echo amd64 ;;
+  armv7l|armv7) echo armv7 ;;
+  *) echo "Unsupported OpenWrt architecture" >&2; return 1 ;;
+ esac
+}
+if [ "${1:-}" = "--architecture" ]; then detect_arch; exit $?; fi
 # Installation: sh install-openwrt.sh https://monitor.example.com NODE_NAME
 SERVER="${1:-}"; NAME="${2:-}"
 [ -n "$SERVER" ] && [ -n "$NAME" ] || { echo 'Usage: sh install-openwrt.sh https://server NODE_NAME'; exit 1; }
@@ -15,13 +25,13 @@ if [ ! -e /etc/monitor-agent.json ]; then
  printf '\n' >&2
  [ -n "$TOKEN" ] || { echo 'Token required'; exit 1; }
 else TOKEN=''; fi
-[ "$(uname -m)" = "aarch64" ] || { echo "Only aarch64 is supported"; exit 1; }
+ARCH="$(detect_arch)"
 [ -f /lib/functions/procd.sh ] || { echo "procd is required"; exit 1; }
 case "$SERVER" in https://*) ;; *) echo "HTTPS server URL required"; exit 1;; esac
 [ -n "$NAME" ] || exit 1
-RELEASE="v0.9.26"
+RELEASE="v0.9.27"
 BASE="https://github.com/sockc/Monitor/releases/download/$RELEASE"
-BINARY="monitor-openwrt-linux-arm64"
+BINARY="monitor-openwrt-linux-$ARCH"
 TMP="$(mktemp -d /tmp/monitor-install.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 if command -v curl >/dev/null 2>&1; then

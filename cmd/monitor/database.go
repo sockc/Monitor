@@ -103,6 +103,7 @@ func openDB(path string)(*sql.DB,error){
  "CREATE TABLE IF NOT EXISTS node_geo(name TEXT PRIMARY KEY,public_ip TEXT NOT NULL DEFAULT '',auto_location TEXT NOT NULL DEFAULT '',updated_at INTEGER NOT NULL DEFAULT 0)",
  "CREATE TABLE IF NOT EXISTS node_profile(name TEXT PRIMARY KEY,provider TEXT NOT NULL DEFAULT '',country_code TEXT NOT NULL DEFAULT '',price_value REAL NOT NULL DEFAULT 0,price_currency TEXT NOT NULL DEFAULT 'USD',billing_cycle TEXT NOT NULL DEFAULT 'year',period_start TEXT NOT NULL DEFAULT '',port_mbps INTEGER NOT NULL DEFAULT 0,has_ipv4 INTEGER NOT NULL DEFAULT -1,has_ipv6 INTEGER NOT NULL DEFAULT -1)",
  }{if _,err=db.Exec(q);err!=nil{db.Close();return nil,fmt.Errorf("schema: %w",err)}}
+ if err=telegramSchema(db);err!=nil{db.Close();return nil,err}
  // Migration for existing installations: preserve all stored metadata and
  // add a user-controlled geographic location without guessing from public IP.
  rows,err:=db.Query("PRAGMA table_info(node_metadata)")
@@ -194,11 +195,11 @@ func queryTraffic(ctx context.Context,db *sql.DB,name string,hours int)(TrafficS
  SELECT ts, CASE WHEN json_valid(payload) THEN payload ELSE NULL END AS p FROM samples WHERE name=? AND ts>=?
  UNION ALL SELECT ts, CASE WHEN json_valid(payload) THEN payload ELSE NULL END FROM legacy_history_baseline WHERE name=? AND ts>=? AND ts<(SELECT COALESCE(MIN(ts),9223372036854775807) FROM samples WHERE name=?)
  ), valid AS (
- SELECT ts,COALESCE(json_extract(p,'$.uptime'),0) AS uptime,COALESCE(json_extract(p,'$.rx_bytes'),0) AS rx,COALESCE(json_extract(p,'$.tx_bytes'),0) AS tx,COALESCE(json_extract(p,'$.wan_interface'),'') AS wan,COALESCE(json_extract(p,'$.wan6_interface'),'') AS wan6 FROM raw WHERE json_type(p)='object'
+ SELECT ts,COALESCE(json_extract(p,'$.uptime'),0) AS uptime,COALESCE(json_extract(p,'$.rx_bytes'),0) AS rx,COALESCE(json_extract(p,'$.tx_bytes'),0) AS tx,COALESCE(json_extract(p,'$.wan_interface'),'') AS wan,COALESCE(json_extract(p,'$.wan6_interface'),'') AS wan6,json_extract(p,'$.wan_uptime') AS wu FROM raw WHERE json_type(p)='object'
  ), delta AS (
- SELECT ts,ts-lag(ts) OVER w AS dt,uptime-lag(uptime) OVER w AS du,rx-lag(rx) OVER w AS dr,tx-lag(tx) OVER w AS dw,wan,lag(wan) OVER w AS oldwan,wan6,lag(wan6) OVER w AS oldwan6 FROM valid WINDOW w AS (ORDER BY ts)
+ SELECT ts,ts-lag(ts) OVER w AS dt,uptime-lag(uptime) OVER w AS du,rx-lag(rx) OVER w AS dr,tx-lag(tx) OVER w AS dw,wan,lag(wan) OVER w AS oldwan,wan6,lag(wan6) OVER w AS oldwan6,wu,lag(wu) OVER w AS oldwu FROM valid WINDOW w AS (ORDER BY ts)
  ), fallback AS (
- SELECT ts/900*900 AS ts,SUM(CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000 AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' THEN dr ELSE 0 END) AS rx,SUM(CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000 AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' THEN dw ELSE 0 END) AS tx FROM delta WHERE dt IS NOT NULL GROUP BY ts/900
+ SELECT ts/900*900 AS ts,SUM(CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000 AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' AND (wu IS NULL OR oldwu IS NULL OR wu>=oldwu) THEN dr ELSE 0 END) AS rx,SUM(CASE WHEN dt BETWEEN 1 AND 600 AND du>=0 AND dr>=0 AND dw>=0 AND dr<=dt*3200000000 AND dw<=dt*3200000000 AND wan=oldwan AND wan6=oldwan6 AND wan<>'unavailable' AND (wu IS NULL OR oldwu IS NULL OR wu>=oldwu) THEN dw ELSE 0 END) AS tx FROM delta WHERE dt IS NOT NULL GROUP BY ts/900
  UNION ALL SELECT ts,rx,tx FROM legacy_history_traffic WHERE name=? AND ts>=?
  ), ledger AS (SELECT ts,rx,tx FROM traffic_quarter WHERE name=? AND ts>=?),
  combined AS (SELECT ts,rx,tx FROM ledger UNION ALL SELECT f.ts,f.rx,f.tx FROM fallback f WHERE NOT EXISTS(SELECT 1 FROM ledger l WHERE l.ts=f.ts))
@@ -221,6 +222,7 @@ func revokeNode(ctx context.Context,db *sql.DB,name string)error{
  // all its alert records in the same transaction as its authentication tombstone.
  tx,err:=db.BeginTx(ctx,nil);if err!=nil{return err};defer tx.Rollback()
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash",name,"REVOKED");err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE telegram_deliveries SET state='cancelled',finished=? WHERE node=? AND state='pending'",time.Now().Unix(),name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM alert_events WHERE node=?",name);err!=nil{return err}
  now:=time.Now()
  if err=cancelNodeOperations(ctx,tx,name,now);err!=nil{return err}
@@ -252,6 +254,7 @@ func removeNode(ctx context.Context,db *sql.DB,name string)error{
  if _,err=tx.ExecContext(ctx,"DELETE FROM node_limits WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM node_alert_policy WHERE name=?",name);err!=nil{return err}
  // A deleted node must never leave active or recovered alarms behind.
+ if _,err=tx.ExecContext(ctx,"UPDATE telegram_deliveries SET state='cancelled',finished=? WHERE node=? AND state='pending'",time.Now().Unix(),name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM alert_events WHERE node=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash",name,"REVOKED");err!=nil{return err}
  now:=time.Now()
@@ -344,6 +347,7 @@ type PeriodTraffic struct{
 // One common delta policy for live counters and future aggregation.
 func trafficDelta(old,current Sample,dt int64)(rx,tx uint64,ok bool){
  if dt<=0||dt>600||current.WANInterface=="unavailable"||old.WANInterface=="unavailable"||current.Uptime<old.Uptime||current.WANInterface!=old.WANInterface||current.WAN6Interface!=old.WAN6Interface{return 0,0,false}
+ if old.WANUptime!=nil&&current.WANUptime!=nil&&*current.WANUptime<*old.WANUptime{return 0,0,false}
  if current.RxBytes<old.RxBytes||current.TxBytes<old.TxBytes{return 0,0,false}
  rx,tx=current.RxBytes-old.RxBytes,current.TxBytes-old.TxBytes
  if rx>uint64(dt)*3200000000||tx>uint64(dt)*3200000000{return 0,0,false}
@@ -381,7 +385,7 @@ func ingestWithPolicy(ctx context.Context,db *sql.DB,s Sample,token,legacy strin
  if e=observeBootCycleTx(ctx,tx,s);e!=nil{return true,false,e}
  // History carries only the counters needed for legacy traffic queries.
  // Full system metadata is held once per node, not repeated in each row.
- compact,e:=json.Marshal(struct{Uptime uint64 `json:"uptime"`;RX uint64 `json:"rx_bytes"`;TX uint64 `json:"tx_bytes"`;WAN string `json:"wan_interface,omitempty"`;WAN6 string `json:"wan6_interface,omitempty"`}{s.Uptime,s.RxBytes,s.TxBytes,s.WANInterface,s.WAN6Interface});if e!=nil{return true,false,e}
+ compact,e:=json.Marshal(struct{Uptime uint64 `json:"uptime"`;RX uint64 `json:"rx_bytes"`;TX uint64 `json:"tx_bytes"`;WAN string `json:"wan_interface,omitempty"`;WAN6 string `json:"wan6_interface,omitempty"`;WANUptime *uint64 `json:"wan_uptime,omitempty"`}{s.Uptime,s.RxBytes,s.TxBytes,s.WANInterface,s.WAN6Interface,s.WANUptime});if e!=nil{return true,false,e}
  if legacyRaw{if _,e=tx.ExecContext(ctx,"INSERT INTO samples(name,ts,cpu,memory,disk,payload) VALUES(?,?,?,?,?,?)",s.Name,s.Timestamp.Unix(),s.CPU,s.Memory,s.Disk,string(compact));e!=nil{return true,false,e}}
  if _,e=tx.ExecContext(ctx,"INSERT INTO traffic_baseline(name,ts,payload) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET ts=excluded.ts,payload=excluded.payload",s.Name,s.Timestamp.Unix(),string(compact));e!=nil{return true,false,e}
  // Uptime coverage is essential, even in minimal mode. One row per observed minute.

@@ -1,14 +1,24 @@
 #!/bin/sh
-# Manage the lightweight Monitor Agent on OpenWrt aarch64.
+# Manage the lightweight Monitor Agent on supported OpenWrt ABIs.
 set -eu
+# Select only explicitly built Linux ABIs; do not guess ARMv5/v6 or MIPS.
+detect_arch() {
+ case "$(uname -m)" in
+  aarch64|arm64) echo arm64 ;;
+  x86_64|amd64) echo amd64 ;;
+  armv7l|armv7) echo armv7 ;;
+  *) echo "Unsupported OpenWrt architecture" >&2; return 1 ;;
+ esac
+}
+if [ "${1:-}" = "--architecture" ]; then detect_arch; exit $?; fi
 ACTION="${1:-}"
 APP=/usr/bin/monitor-openwrt-agent
 INIT=/etc/init.d/monitor-agent
 CFG=/etc/monitor-agent.json
-BIN=monitor-openwrt-linux-arm64
-VERSION="${MONITOR_VERSION:-v0.9.26}"
+VERSION="${MONITOR_VERSION:-v0.9.27}"
 case "$ACTION" in
  status)
+  printf 'Architecture: '; detect_arch || true
   if [ -x "$APP" ]; then printf 'Version: '; "$APP" -version; else echo 'Not installed'; fi
   if [ -x "$INIT" ]; then "$INIT" status || true; fi
   df -h /overlay
@@ -18,10 +28,15 @@ case "$ACTION" in
   rm -f "$APP" "$INIT"
   echo "Agent uninstalled. Config retained at $CFG"
   exit 0 ;;
+ start|stop|restart)
+  [ -x "$INIT" ] || { echo 'Install Agent first' >&2; exit 1; }
+  "$INIT" "$ACTION"; exit $? ;;
+ logs) exec logread -e monitor ;;
  upgrade) ;;
- *) echo "Usage: $0 status|upgrade|uninstall" >&2; exit 2 ;;
+ *) echo "Usage: $0 status|start|stop|restart|logs|upgrade|uninstall" >&2; exit 2 ;;
 esac
-[ "$(uname -m)" = aarch64 ] || exit 1
+ARCH="$(detect_arch)"
+BIN="monitor-openwrt-linux-$ARCH"
 [ -f "$CFG" ] && [ -x "$INIT" ] && [ -x "$APP" ] || { echo "Install Agent first" >&2; exit 1; }
 TMP="$(mktemp -d /tmp/monitor-upgrade.XXXXXX)"
 STAGE=/usr/bin/.monitor-agent-next.$
@@ -36,7 +51,7 @@ download "$URL/$BIN" "$TMP/new"
 download "$URL/SHA256SUMS" "$TMP/SHA256SUMS"
 (cd "$TMP" && cp new "$BIN" && grep "  $BIN$" SHA256SUMS | sha256sum -c - && rm -f "$BIN") || exit 1
 chmod 755 "$TMP/new"
-"$TMP/new" -version
+[ "$("$TMP/new" -version)" = "$VERSION" ] || { echo "Release version mismatch" >&2; exit 1; }
 "$TMP/new" -config "$CFG" -check-config
 SIZE="$(wc -c < "$TMP/new" | tr -d ' ')"
 FREE="$(df -k /overlay | awk 'END {print $4}')"

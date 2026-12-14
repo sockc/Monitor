@@ -131,6 +131,7 @@ func(b *webBackups) create(ctx context.Context)(webBackupEntry,error){
  path:=filepath.Join(tmp,"monitor.db")
  if _,e=db.ExecContext(ctx,"VACUUM INTO ?",path);e!=nil{return v,e}
  if e=os.Chmod(path,0600);e!=nil{return v,e}
+ if e=sanitizeTelegramBackup(ctx,path,stamp.Unix());e!=nil{return v,e}
  if e=backupQuickCheck(ctx,path);e!=nil{return v,e}
  f,st,e:=backupRegular(path);if e!=nil{return v,e}
  if st.Size()<=0||st.Size()>webBackupLimit-used{f.Close();return v,errWebBackupLimit}
@@ -208,6 +209,10 @@ func registerWebBackups(mux *http.ServeMux,db *sql.DB,path string,authorized fun
   case "verify","download":
    v,f,e:=b.verifiedFile(ctx,in.ID);if e!=nil{fail(e);return};defer f.Close()
    if in.Action=="verify"{if e=backupQuickCheck(ctx,filepath.Join(b.dir,v.ID,"monitor.db"));e!=nil{fail(e);return};if e=appendManagementAudit(ctx,db,v.ID,"web_backup_verified");e!=nil{fail(e);return};write(v);return}
+   // A database that has stored a Bot credential is server-only. Even a
+   // deleted token can persist in SQLite pages. Do not export such snapshots.
+   private,e:=backupContainsTelegramSettings(ctx,filepath.Join(b.dir,v.ID,"monitor.db"))
+   if e!=nil{fail(e);return};if private{http.Error(w,"backup contains server-only Telegram settings; use local backup",403);return}
    // No cache, no arbitrary path, no inline display. Contains credential
    // hashes and configuration: administrator must protect the downloaded file.
    if e=appendManagementAudit(ctx,db,v.ID,"web_backup_download_authorized");e!=nil{fail(e);return}

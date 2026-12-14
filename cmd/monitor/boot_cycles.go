@@ -2,6 +2,7 @@ package main
 
 import (
  "context"
+ "strconv"
  "database/sql"
  "encoding/json"
  "net/http"
@@ -80,6 +81,7 @@ func observeBootCycleTx(ctx context.Context,tx *sql.Tx,s Sample)error{
  }
  ts,u:=s.Timestamp.Unix(),int64(s.Uptime)
  estimate:=ts-u
+ reboot:=false
  interval:=s.ReportIntervalSeconds
  if interval<0||interval>86400{interval=0}
  prev,e:=scanBootCycle(tx.QueryRowContext(ctx,"SELECT "+bootCycleColumns+" FROM boot_cycles WHERE name=? AND close_reason=''",s.Name))
@@ -108,11 +110,13 @@ func observeBootCycleTx(ctx context.Context,tx *sql.Tx,s Sample)error{
    _,e=tx.ExecContext(ctx,"UPDATE boot_cycles SET last_seen=?,last_uptime=?,boot_id=CASE WHEN boot_id='' THEN ? ELSE boot_id END,gap_count=gap_count+CASE WHEN ?>0 THEN 1 ELSE 0 END,gap_seconds=gap_seconds+?,longest_gap=MAX(longest_gap,?),server_overlap_count=server_overlap_count+?,server_overlap_seconds=server_overlap_seconds+?,report_interval_seconds=? WHERE name=? AND id=?",ts,u,s.BootID,gap,gap,gap,serverCount,serverSeconds,interval,s.Name,prev.ID)
    return e
   }
+  reboot=reason=="boot_id_changed"||reason=="uptime_reset"
   if e=closeBootCycleTx(ctx,tx,s.Name,reason);e!=nil{return e}
  }
  // No retrospective seed: existing minute-derived history has different
  // precision and may include an uncertain prefix. Keep it separate.
  if _,e=tx.ExecContext(ctx,"INSERT INTO boot_cycles(name,id,boot_estimate,first_seen,last_seen,last_uptime,boot_id,report_interval_seconds) VALUES(?,?,?,?,?,?,?,?)",s.Name,ts,estimate,ts,ts,u,s.BootID,interval);e!=nil{return e}
+ if reboot{if e=enqueueLifecycleTelegramTx(ctx,tx,s.Name,"reboot",strconv.FormatInt(ts,10),ts);e!=nil{return e}}
  // Keep the latest 16 observed periods including the active period.
  if _,e=tx.ExecContext(ctx,"DELETE FROM boot_gaps WHERE name=? AND cycle_id IN (SELECT id FROM boot_cycles WHERE name=? ORDER BY id DESC LIMIT -1 OFFSET ?)",s.Name,s.Name,bootCycleHistoryLimit);e!=nil{return e}
  _,e=tx.ExecContext(ctx,"DELETE FROM boot_cycles WHERE name=? AND id IN (SELECT id FROM boot_cycles WHERE name=? ORDER BY id DESC LIMIT -1 OFFSET ?)",s.Name,s.Name,bootCycleHistoryLimit)

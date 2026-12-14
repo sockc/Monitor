@@ -6,7 +6,7 @@ param(
  [string]$Server='',
  [string]$NodeName='',
  [string]$Token='',
- [string]$Version='v0.9.26'
+ [string]$Version='v0.9.27'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -84,6 +84,13 @@ function Download-Release([string]$targetDir) {
  Write-Host 'SHA256 校验通过。'
  return $binary
 }
+function Set-ServiceRecovery {
+ $sc=Resolve-WindowsSystemTool 'sc.exe'
+ & $sc failure $service 'reset=' '86400' 'actions=' 'restart/5000/restart/15000/restart/60000' | Out-Null
+ if ($LASTEXITCODE -ne 0) {throw '无法设置服务自动恢复。'}
+ & $sc failureflag $service 1 | Out-Null
+ if ($LASTEXITCODE -ne 0) {throw '无法设置服务失败恢复标志。'}
+}
 function Show-Service {
  $s=Existing-Service
  if ($null -eq $s) {Write-Host 'MonitorAgent 未安装。';return}
@@ -115,34 +122,55 @@ $tmp=Join-Path $env:TEMP ("monitor-win-"+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
 $backup=Join-Path $tmp 'previous-monitor.exe'
 $replaced=$false
+$stoppedForUpgrade=$false
+$preserveBackup=$false
+$createdService=$false
+$wasRunning=($null -ne $old -and $old.Status -eq 'Running')
 try {
  $binary=Download-Release $tmp
  New-Item -ItemType Directory -Path $programDir -Force | Out-Null
  if ($Action -eq 'Upgrade') {
-  if ($old.Status -ne 'Stopped') {Stop-Service -Name $service -Force -ErrorAction Stop}
-  if (Test-Path $program) {Copy-Item $program $backup -Force}
+  if (-not (Test-Path -LiteralPath $program -PathType Leaf)) {throw '找不到原 Agent 程序，已停止升级。'}
+  if ($old.Status -ne 'Stopped') {Stop-Service -Name $service -Force -ErrorAction Stop;$stoppedForUpgrade=$true}
+  Copy-Item -LiteralPath $program -Destination $backup -Force
  }
- Copy-Item $binary $program -Force
  $replaced=$true
+ Copy-Item $binary $program -Force
  if ($Action -eq 'Install') {
   Write-PrivateConfig
   $binPath='"'+$program+'" -mode agent -config "'+$config+'"'
   New-Service -Name $service -BinaryPathName $binPath -DisplayName 'Monitor Agent' -StartupType Automatic -Description 'Reports Windows server metrics to Monitor' | Out-Null
+  $createdService=$true
  }
+ Set-ServiceRecovery
  Start-Service -Name $service -ErrorAction Stop
  (Get-Service -Name $service).WaitForStatus('Running',[TimeSpan]::FromSeconds(15))
  Write-Host "Monitor Windows Agent 已安装／升级：$Version"
  Show-Service
 } catch {
- if ($Action -eq 'Upgrade' -and $replaced -and (Test-Path $backup)) {
-  Write-Warning '升级失败，正在回滚上一版本。'
+ if ($Action -eq 'Upgrade') {
   try {
-   Stop-Service -Name $service -Force -ErrorAction SilentlyContinue
-   Copy-Item $backup $program -Force
-   Start-Service -Name $service -ErrorAction Stop
-  } catch {Write-Warning '自动回滚启动失败，请手工检查 MonitorAgent 服务。'}
+   if ($replaced) {
+    if (-not (Test-Path -LiteralPath $backup -PathType Leaf)) {throw '回滚备份不存在。'}
+    Write-Warning '升级失败，正在回滚上一版本。'
+    $current=Existing-Service
+    if ($null -ne $current -and $current.Status -ne 'Stopped') {Stop-Service -Name $service -Force -ErrorAction Stop}
+    Copy-Item -LiteralPath $backup -Destination $program -Force
+   }
+   if ($wasRunning -and ($replaced -or $stoppedForUpgrade)) {
+    Start-Service -Name $service -ErrorAction Stop
+    (Get-Service -Name $service).WaitForStatus('Running',[TimeSpan]::FromSeconds(15))
+   }
+  } catch {
+   $preserveBackup=$true
+   Write-Warning "自动回滚失败。保留恢复文件目录：$tmp"
+  }
+ } elseif ($createdService) {
+  Stop-Service -Name $service -Force -ErrorAction SilentlyContinue
+  & (Resolve-WindowsSystemTool 'sc.exe') delete $service | Out-Null
+  if ($LASTEXITCODE -ne 0) {Write-Warning '安装失败且无法清理服务，请手工检查 MonitorAgent。'}
  }
  throw
 } finally {
- Remove-Item -LiteralPath $tmp -Force -Recurse -ErrorAction SilentlyContinue
+ if (-not $preserveBackup) {Remove-Item -LiteralPath $tmp -Force -Recurse -ErrorAction SilentlyContinue}
 }

@@ -115,7 +115,7 @@ bindHistoryPoint('history-chart','history-point','history');
 bindHistoryPoint('detail-chart','detail-point','detail');
 async function drawHistory(){if(document.hidden||$('view-statistics').hidden)return;const ticket=++historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value,metricValue=$('history-metric').value;if(!name)return;try{const r=await fetch('/api/v1/history?name='+encodeURIComponent(name)+'&hours='+encodeURIComponent($('history-hours').value));if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('history-metric').value!==metricValue||$('view-statistics').hidden)return;historyChartPoints=data;historyChartCursor=-1;$('history-legend').dataset.metric=metricValue;$('history-point').textContent=data.length?'触摸或移动到曲线上查看具体数值':'当前时间段没有监控采样';paintResourceChart($('history-chart'),data,[metricValue],hours);$('history-status').textContent=data.length+' 个采样区间';drawTraffic()}catch(e){if(ticket===historyFetchSequence){historyChartPoints=[];paintResourceChart($('history-chart'),[],[metricValue],hours);$('history-point').textContent='历史数据暂不可用';$('history-status').textContent='历史数据获取失败：'+e.message}}}
 ['history-name','history-hours','history-metric'].forEach(k=>document.addEventListener('change',e=>{if(e.target.id===k){historyChartPoints=[];historyChartCursor=-1;paintResourceChart($('history-chart'),[],[$('history-metric').value],$('history-hours').value);$('history-point').textContent='正在读取历史数据…';$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren();drawHistory()}}));async function drawTraffic(){if(document.hidden||$('view-statistics').hidden)return;const ticket=historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value;if(!name)return;try{const r=await fetch('/api/v1/traffic?name='+encodeURIComponent(name)+'&hours='+(hours==='8760'?'720':hours));if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('view-statistics').hidden)return;$('traffic-summary').textContent=hours==='8760'?'365天资源趋势 · 流量仅查询最近30天':'统计范围内的采样增量';$('traffic-kpis').innerHTML=storageKPI('接收流量',formatBytes(d.rx),'下载')+storageKPI('发送流量',formatBytes(d.tx),'上传')+storageKPI('合计',formatBytes(d.rx+d.tx),'接收 + 发送');const shown=d.buckets.slice(-24),max=Math.max(1,...shown.map(b=>b.rx+b.tx));$('traffic-bars').innerHTML=shown.length?shown.map(b=>'<div class="item traffic-row"><span>'+esc(new Date(b.time*1000).toLocaleString())+'</span><div class="traffic-stack" aria-label="'+esc('接收 '+formatBytes(b.rx)+'，发送 '+formatBytes(b.tx))+'"><i style="width:'+(b.rx/max*100)+'%"></i><i style="width:'+(b.tx/max*100)+'%"></i></div><strong>'+formatBytes(b.rx+b.tx)+'</strong></div>').join(''):'<p class="muted">当前范围没有流量记录</p>'}catch(e){if(ticket===historyFetchSequence&&$('history-name').value===name){$('traffic-summary').textContent='流量查询失败：'+e.message;$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren()}}}
-function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;if(tab!=='nodes')closeAddMenu();document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage'){refreshStorage();loadStoragePolicy();loadWebBackups()}if(tab==='management'){loadManagementPolicy();loadAgentOperations();loadUpgradeInventory();}if(tab==='nodes'&&typeof renderNodeCosts==='function'&&cachedNodes.length)renderNodeCosts(cachedNodes)}
+function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;if(tab!=='nodes')closeAddMenu();document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage'){refreshStorage();loadStoragePolicy();loadWebBackups()}if(tab==='alerts'){loadTelegram()}if(tab==='management'){loadManagementPolicy();loadAgentOperations();loadUpgradeInventory();}if(tab==='nodes'&&typeof renderNodeCosts==='function'&&cachedNodes.length)renderNodeCosts(cachedNodes)}
 document.querySelectorAll('.settings-tab').forEach(b=>b.addEventListener('click',()=>switchSettingsTab(b.dataset.settingsTab)));
 let addAnchor=null,addBusy=false,pendingInstall=null,addStatusTimer=0;
 function closeAddMenu(){if(addBusy)return;$('add-menu').hidden=true;if(addAnchor)addAnchor.setAttribute('aria-expanded','false')}
@@ -527,6 +527,9 @@ function nodeInfoContent(n){
  add('系统架构',n.arch);
  if(n.temperature_c!=null)add('CPU 温度',Number(n.temperature_c).toFixed(1)+' °C');
  if(n.wan_interface)add('WAN 接口',n.wan_interface);
+ if(n.wan_uptime!=null)add('WAN 连接时长',stabilityDuration(n.wan_uptime));
+ if(n.lan_neighbors!=null)add('LAN IPv4 邻居',String(n.lan_neighbors));
+ if(n.conntrack_count!=null)add('连接跟踪',String(n.conntrack_count)+(n.conntrack_max!=null?' / '+n.conntrack_max:''));
  if(n.wan6_interface)add('WAN6 接口',n.wan6_interface);
  if(n.os&&n.os.startsWith('OpenWrt')&&n.disk_total)add('Overlay 可写剩余',formatBytes(n.disk_total-n.disk_used));
  const cpu=[n.cpu_model,n.cpu_cores>0?n.cpu_cores+' 核':''].filter(Boolean).join(' · ');
@@ -767,7 +770,20 @@ async function loadUptime(name){
 }
 function openNode(name){selectedNode=name;switchDetailTab('performance');switchView('detail');updateDetail();window.scrollTo(0,0)}
 function detailRow(label,value){return '<div><span class="muted">'+esc(label)+'</span><br><strong>'+esc(value)+'</strong></div>'}
-function updateDetail(){if(!selectedNode)return;const n=cachedNodes.find(x=>x.name===selectedNode);if(!n){$('detail-title').textContent='节点不存在';$('detail-status').textContent='此节点可能已删除';return}
+function renderFixedDisks(n){
+ const panel=$('detail-fixed-disks-panel'),root=$('detail-fixed-disks');
+ const disks=Array.isArray(n.fixed_disks)?n.fixed_disks.filter(d=>/^[A-Z]:$/.test(d.drive)&&Number.isFinite(d.total)&&Number.isFinite(d.used)&&d.total>0&&d.used>=0&&d.used<=d.total):[];
+ panel.hidden=!disks.length;root.replaceChildren();
+ for(const d of disks){
+  const cell=document.createElement('div'),label=document.createElement('small'),value=document.createElement('strong'),sub=document.createElement('small'),bar=document.createElement('progress');
+  const percent=d.used/d.total*100;
+  label.textContent=d.drive+' 固定卷';value.textContent=formatBytes(d.used)+' / '+formatBytes(d.total);
+  sub.textContent='剩余 '+formatBytes(d.total-d.used)+' · '+percent.toFixed(1)+'% 已用';
+  bar.max=100;bar.value=percent;bar.setAttribute('aria-label',d.drive+' 使用率');bar.style.width='100%';
+  cell.append(label,value,bar,sub);root.append(cell);
+ }
+}
+function updateDetail(){if(!selectedNode)return;const n=cachedNodes.find(x=>x.name===selectedNode);if(!n){renderFixedDisks({});$('detail-title').textContent='节点不存在';$('detail-status').textContent='此节点可能已删除';return}
 $('detail-title').textContent=n.display_name||n.name;$('detail-subtitle').textContent=[n.location,n.name].filter(Boolean).join(' · ');
 $('detail-status').dataset.state=n.online?'online':(!n.last_seen||Date.parse(n.last_seen)<=0?'pending':'offline');$('detail-status').textContent=n.online?'● 在线 · 监控数据实时更新':(!n.last_seen||Date.parse(n.last_seen)<=0?'◌ 等待首次上报':'● 离线 · 最后上报 '+new Date(n.last_seen).toLocaleString());
 const fresh=n.online&&n.network_checked_at&&Date.now()/1000-n.network_checked_at<180;
@@ -777,8 +793,9 @@ $('network-icmp-loss').textContent=fresh&&n.network_icmp_loss_percent!=null?Numb
 $('network-time').textContent=fresh?new Date(n.network_checked_at*1000).toLocaleTimeString():'暂无有效探测';
 
 $('detail-metrics').innerHTML=[['CPU',n.cpu,'cpu'],['内存',n.memory,'memory'],['磁盘',n.disk,'disk']].map(x=>{const value=Math.max(0,Math.min(100,Number(x[1])||0));return '<div class="detail-metric-'+x[2]+'"><small>'+x[0]+'</small><strong>'+(n.online?value.toFixed(1)+'%':'—')+'</strong><div class="detail-meter"><i style="width:'+(n.online?value:0)+'%"></i></div></div>'}).join('');
+renderFixedDisks(n);
 $('detail-info').innerHTML=detailRow('服务器位置',n.location||'尚未定位')+detailRow('位置来源',n.location_source==='manual'?'手动覆盖':n.location_source==='ip'?'公网 IP 自动识别':'未识别')+detailRow('定位 IP',n.public_ip||'—')+detailRow('公网 IPv4（出站）',n.public_ipv4||'未检测到')+detailRow('公网 IPv6（出站）',n.public_ipv6||'未检测到')+detailRow('主机名',n.hostname||'—')+detailRow('系统发行版',n.os||'—')+(n.temperature_c!=null?detailRow('CPU 温度',Number(n.temperature_c).toFixed(1)+' °C'):'')+(n.os&&n.os.startsWith('OpenWrt')?detailRow('Overlay 可写剩余',formatBytes(Math.max(0,n.disk_total-n.disk_used))):'')+detailRow('Agent 版本',n.agent_version||'未上报')+detailRow('CPU 逻辑核心',n.cpu_cores>0?n.cpu_cores+' C':'—')+detailRow('CPU 型号',n.cpu_model||'—')+detailRow('负载 1/5/15 分钟',[n.load1,n.load5,n.load15].every(x=>x!==undefined)?[n.load1,n.load5,n.load15].map(x=>Number(x).toFixed(2)).join(' / '):'—')+detailRow('Swap',n.swap_total>0?capacity(n.swap_used)+' / '+capacity(n.swap_total):'无或未上报')+detailRow('内存使用',n.memory_total>0?capacity(n.memory_used)+' / '+capacity(n.memory_total):'—')+detailRow('磁盘使用',n.disk_total>0?capacity(n.disk_used)+' / '+capacity(n.disk_total):'—')+detailRow('架构',n.arch||'—')+detailRow('运行时长',n.uptime?Math.floor(n.uptime/86400)+' 天':'—')+detailRow('最后上报',n.last_seen?new Date(n.last_seen).toLocaleString():'—')+(n.notes?detailRow('备注',n.notes):'');
-const p=trafficPeriods[n.name];$('detail-network-info').innerHTML=detailRow('实时下载',n.online?formatBytes(n.rx_speed)+'/s':'—')+detailRow('实时上传',n.online?formatBytes(n.tx_speed)+'/s':'—')+(n.wan_interface?detailRow('WAN 接口',n.wan_interface):'')+(n.wan6_interface?detailRow('WAN6 接口',n.wan6_interface):'')+detailRow('累计接收（网卡计数）',formatBytes(n.rx_bytes))+detailRow('累计发送（网卡计数）',formatBytes(n.tx_bytes))+detailRow('今日流量',p&&p.has_samples?formatBytes(p.today_rx+p.today_tx):'—')+detailRow('本月流量',p&&p.has_samples?formatBytes(p.month_rx+p.month_tx):'—')+ (p&&Number(p.reset_day)>1?detailRow('本期套餐流量',p.cycle_has_samples?formatBytes((Number(p.cycle_rx)||0)+(Number(p.cycle_tx)||0)):'—')+detailRow('套餐重置日','每月 '+p.reset_day+' 日（短月取月末）')+detailRow('套餐周期',cycleDate(p.cycle_start,p.timezone)+' 至 '+cycleDate(p.cycle_end,p.timezone)+'（不含结束日）'):'')+detailRow('统计时区',p?p.timezone||'UTC':'UTC')+detailRow('月流量额度',p&&p.quota_gb>0?p.quota_gb+' GB':'未设置')+detailRow('磁盘读取',n.online?formatBytes(n.disk_read_speed)+'/s':'—')+detailRow('磁盘写入',n.online?formatBytes(n.disk_write_speed)+'/s':'—');
+const p=trafficPeriods[n.name];$('detail-network-info').innerHTML=detailRow('实时下载',n.online?formatBytes(n.rx_speed)+'/s':'—')+detailRow('实时上传',n.online?formatBytes(n.tx_speed)+'/s':'—')+(n.wan_interface?detailRow('WAN 接口',n.wan_interface):'')+(n.wan6_interface?detailRow('WAN6 接口',n.wan6_interface):'')+(n.wan_uptime!=null?detailRow('WAN 连接时长（最近接口查询）',stabilityDuration(n.wan_uptime)):'')+(n.lan_neighbors!=null?detailRow('LAN IPv4 已解析邻居',n.lan_neighbors):'')+(n.conntrack_count!=null?detailRow('连接跟踪',n.conntrack_count+(n.conntrack_max!=null?' / '+n.conntrack_max:'')):'')+(n.conntrack_count!=null&&n.conntrack_max>0?detailRow('连接跟踪使用率',(100*n.conntrack_count/n.conntrack_max).toFixed(1)+'%'):'')+detailRow('累计接收（网卡计数）',formatBytes(n.rx_bytes))+detailRow('累计发送（网卡计数）',formatBytes(n.tx_bytes))+detailRow('今日流量',p&&p.has_samples?formatBytes(p.today_rx+p.today_tx):'—')+detailRow('本月流量',p&&p.has_samples?formatBytes(p.month_rx+p.month_tx):'—')+ (p&&Number(p.reset_day)>1?detailRow('本期套餐流量',p.cycle_has_samples?formatBytes((Number(p.cycle_rx)||0)+(Number(p.cycle_tx)||0)):'—')+detailRow('套餐重置日','每月 '+p.reset_day+' 日（短月取月末）')+detailRow('套餐周期',cycleDate(p.cycle_start,p.timezone)+' 至 '+cycleDate(p.cycle_end,p.timezone)+'（不含结束日）'):'')+detailRow('统计时区',p?p.timezone||'UTC':'UTC')+detailRow('月流量额度',p&&p.quota_gb>0?p.quota_gb+' GB':'未设置')+detailRow('磁盘读取',n.online?formatBytes(n.disk_read_speed)+'/s':'—')+detailRow('磁盘写入',n.online?formatBytes(n.disk_write_speed)+'/s':'—');
 }
 async function updateDetailHistory(){if(!selectedNode||document.hidden||$('view-detail').hidden||$('detail-performance').hidden)return;const ticket=++detailHistorySequence,name=selectedNode,hours=$('detail-hours').value;try{const rs=await Promise.all([fetch('/api/v1/history?name='+encodeURIComponent(name)+'&hours='+hours),fetch('/api/v1/traffic?name='+encodeURIComponent(name)+'&hours='+(hours==='8760'?'720':hours))]);if(!rs.every(r=>r.ok))throw Error('数据接口异常');const points=await rs[0].json(),traffic=await rs[1].json();if(ticket!==detailHistorySequence||selectedNode!==name||$('detail-hours').value!==hours||$('view-detail').hidden||$('detail-performance').hidden)return;detailChartPoints=points;detailChartCursor=-1;$('detail-point').textContent=points.length?'触摸图表查看 CPU、内存和磁盘':'当前时间段没有监控采样';paintResourceChart($('detail-chart'),points,['cpu','memory','disk'],hours);
 $('detail-chart-status').textContent='CPU（蓝） · 内存（紫） · 磁盘（青） · '+points.length+' 个区间';
@@ -953,7 +970,7 @@ $('management-form').addEventListener('submit',async e=>{
 
 
 let agentOpData=null,agentOpBusy=false;
-const opLabels={queued:'等待领取',dispatched:'已下发，等待新进程连接',reconnected:'新进程已连接',expired:'未领取已过期',unknown:'结果未知，不自动重试',cancelled:'已取消'};
+const opLabels={queued:'等待领取',dispatched:'已下发，等待新进程连接',reconnected:'新进程已连接',expired:'未领取已过期',unknown:'结果未知，不自动重试',cancelled:'已取消',dropped:'队列已满，未发送'};
 function renderAgentOperationAvailability(){
  const name=$('agent-op-node').value,available=Boolean(agentOpData&&agentOpData.available[name]);
  const latest=(agentOpData?.operations||[]).find(a=>a.node===name),cooldown=latest&&Date.now()/1000-latest.created<180;
@@ -1056,5 +1073,55 @@ async function webBackupAction(action,id=''){
 }
 $('web-backup-refresh').addEventListener('click',loadWebBackups);
 $('web-backup-create').addEventListener('click',()=>webBackupAction('create'));
+
+
+let telegramBusy=false,telegramDirty=false,telegramSaved=null;
+function renderTelegramDeliveries(rows){
+ const root=$('telegram-deliveries');root.replaceChildren();
+ const states={pending:'等待发送',sent:'已发送',failed:'发送失败',cancelled:'已取消'};
+ for(const v of (Array.isArray(rows)?rows:[])){
+  const item=document.createElement('div'),title=document.createElement('strong'),sub=document.createElement('small');
+  title.textContent=(v.phase==='test'?'测试通知':v.phase==='lifecycle'?(v.node||'Monitor')+' · '+({reboot:'检测到节点重启',upgrade_succeeded:'Agent 升级成功',upgrade_failed:'Agent 升级失败',upgrade_rolled_back:'Agent 升级已回滚'}[v.kind]||v.kind):(v.node||'Monitor')+' · '+alertName(v.kind)+(v.phase==='resolved'?' · 恢复':' · 告警'))+' · '+(states[v.state]||v.state);
+  sub.textContent=new Date(v.created*1000).toLocaleString()+' · 尝试 '+v.attempts+' 次'+(v.http_status?' · HTTP '+v.http_status:'');
+  item.append(title,sub);root.append(item);
+ }
+ if(!root.childElementCount)root.textContent='暂无投递记录';
+}
+function telegramControls(){
+ $('telegram-refresh').disabled=telegramBusy;
+ $('telegram-form').querySelectorAll('input,button[type=submit]').forEach(x=>x.disabled=telegramBusy);
+ $('telegram-test').disabled=telegramBusy||telegramDirty||!telegramSaved||!telegramSaved.enabled||!telegramSaved.configured;
+ $('telegram-clear').disabled=telegramBusy||!telegramSaved||!telegramSaved.configured;
+}
+async function loadTelegram(){
+ if(telegramBusy)return;telegramBusy=true;telegramControls();
+ try{
+  const r=await fetch('/api/v1/telegram',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
+  const d=await r.json();telegramSaved=d.settings;
+  if(!telegramDirty){$('telegram-enabled').checked=!!d.settings.enabled;$('telegram-chat').value=d.settings.chat_id||'';}
+  $('telegram-configured').textContent=d.settings.configured?'已保存凭据':'尚未保存凭据';
+  renderTelegramDeliveries(d.deliveries);
+ }catch(e){$('telegram-status').textContent='读取失败，请重试'}
+ finally{telegramBusy=false;telegramControls()}
+}
+async function submitTelegram(action){
+ if(telegramBusy)return;telegramBusy=true;telegramControls();
+ try{
+  let payload={action:action==='clear'?'save':action};
+  if(action==='save')Object.assign(payload,{enabled:$('telegram-enabled').checked,chat_id:$('telegram-chat').value.trim(),token:$('telegram-token').value.trim()});
+  if(action==='clear')Object.assign(payload,{enabled:false,clear_token:true});
+  const r=await fetch('/api/v1/telegram',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  if(!r.ok){$('telegram-status').textContent=r.status===429?'发送过于频繁或队列已满':r.status===400?'配置无效，请检查 Token 与 Chat ID':'操作失败，请重试';return}
+  if(action!=='test'){telegramDirty=false;$('telegram-token').value=''}
+  $('telegram-status').textContent=action==='test'?'已加入发送队列，请刷新投递记录':action==='clear'?'凭据已清除':'已保存';
+ }catch(e){$('telegram-status').textContent='请求失败，请重试';return}
+ finally{telegramBusy=false;telegramControls()}
+ await loadTelegram();
+}
+$('telegram-form').addEventListener('input',()=>{telegramDirty=true;telegramControls()});
+$('telegram-form').addEventListener('submit',e=>{e.preventDefault();submitTelegram('save')});
+$('telegram-refresh').addEventListener('click',loadTelegram);
+$('telegram-test').addEventListener('click',()=>submitTelegram('test'));
+$('telegram-clear').addEventListener('click',()=>{if(confirm('关闭 Telegram 并清除已保存的 Bot Token？'))submitTelegram('clear')});
 
 refresh();alertsLoad();loadNodeLimits();refreshPeriods();startPolling();`
