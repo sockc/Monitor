@@ -175,6 +175,7 @@ func main(){
  registerServerObservation(mux,s,authorized)
  registerAgentStability(mux,s,key,authorized)
  registerManagementPolicy(mux,s,authorized)
+ registerTelegram(mux,s.db,authorized)
  registerAgentOperations(mux,s,authorized)
  registerAgentUpgrades(mux,s,authorized)
  registerWebBackups(mux,s.db,*dbpath,authorized)

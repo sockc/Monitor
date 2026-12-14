@@ -1,0 +1,118 @@
+package main
+
+import (
+ "context"
+ "database/sql"
+ "encoding/json"
+ "errors"
+ "io"
+ "net/http"
+ "time"
+)
+
+var errTelegramInvalid=errors.New("invalid telegram settings")
+var errTelegramBusy=errors.New("telegram test rate limit or queue full")
+
+type telegramSettingsInput struct {
+ Enabled bool `json:"enabled"`
+ Token string `json:"token"`
+ ChatID string `json:"chat_id"`
+ ClearToken bool `json:"clear_token"`
+}
+type telegramPublicSettings struct {
+ Enabled bool `json:"enabled"`
+ Configured bool `json:"configured"`
+ ChatID string `json:"chat_id"`
+}
+type telegramPublicDelivery struct {
+ ID int64 `json:"id"`
+ Node string `json:"node"`
+ Kind string `json:"kind"`
+ Phase string `json:"phase"`
+ State string `json:"state"`
+ Created int64 `json:"created"`
+ Finished int64 `json:"finished"`
+ Attempts int `json:"attempts"`
+ HTTPStatus int `json:"http_status"`
+}
+
+func saveTelegramSettings(ctx context.Context,db *sql.DB,in telegramSettingsInput,now time.Time)error{
+ tx,e:=db.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback()
+ var old telegramConfig;var rev int64
+ e=tx.QueryRowContext(ctx,"SELECT enabled,token,chat_id,revision FROM telegram_settings WHERE id=1").Scan(&old.Enabled,&old.Token,&old.ChatID,&rev)
+ if e!=nil&&!errors.Is(e,sql.ErrNoRows){return e}
+ c:=telegramConfig{Enabled:in.Enabled,Token:in.Token,ChatID:in.ChatID}
+ if in.ClearToken{
+  if in.Enabled||in.Token!=""{return errTelegramInvalid}
+  c=telegramConfig{}
+ }else if c.Token==""{c.Token=old.Token}
+ if !validTelegramConfig(c){return errTelegramInvalid}
+ if c==old{return nil}
+ if _,e=tx.ExecContext(ctx,"INSERT INTO telegram_settings(id,enabled,token,chat_id,revision) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,token=excluded.token,chat_id=excluded.chat_id,revision=excluded.revision",c.Enabled,c.Token,c.ChatID,rev+1);e!=nil{return e}
+ if _,e=tx.ExecContext(ctx,"UPDATE telegram_deliveries SET state='cancelled',finished=? WHERE state='pending' AND revision<>?",now.Unix(),rev+1);e!=nil{return e}
+ if e=appendManagementAuditTx(ctx,tx,"global","telegram_settings_saved",now);e!=nil{return e}
+ return tx.Commit()
+}
+
+func queueTelegramTest(ctx context.Context,db *sql.DB,now time.Time)error{
+ tx,e:=db.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback()
+ var c telegramConfig;var rev int64
+ e=tx.QueryRowContext(ctx,"SELECT enabled,token,chat_id,revision FROM telegram_settings WHERE id=1").Scan(&c.Enabled,&c.Token,&c.ChatID,&rev)
+ if errors.Is(e,sql.ErrNoRows){return errTelegramInvalid};if e!=nil{return e}
+ if !c.Enabled||!validTelegramConfig(c){return errTelegramInvalid}
+ var recent,pending int
+ if e=tx.QueryRowContext(ctx,"SELECT COUNT(*) FROM telegram_deliveries WHERE phase='test' AND created>?",now.Unix()-60).Scan(&recent);e!=nil{return e}
+ if e=tx.QueryRowContext(ctx,"SELECT COUNT(*) FROM telegram_deliveries WHERE state='pending'").Scan(&pending);e!=nil{return e}
+ if recent>0||pending>=1000{return errTelegramBusy}
+ if _,e=tx.ExecContext(ctx,"INSERT INTO telegram_deliveries(event_id,node,kind,phase,revision,created,next_attempt) VALUES(?,'','test','test',?,?,?)",-now.UnixNano(),rev,now.Unix(),now.Unix());e!=nil{return e}
+ return tx.Commit()
+}
+
+func readTelegramPublic(ctx context.Context,db *sql.DB)(telegramPublicSettings,[]telegramPublicDelivery,error){
+ c,_,e:=readTelegramSettings(ctx,db)
+ p:=telegramPublicSettings{Enabled:c.Enabled,Configured:c.Token!="",ChatID:c.ChatID}
+ out:=[]telegramPublicDelivery{}
+ if e!=nil{return p,out,e}
+ rows,e:=db.QueryContext(ctx,"SELECT id,node,kind,phase,state,created,finished,attempts,http_status FROM telegram_deliveries ORDER BY id DESC LIMIT 100");if e!=nil{return p,out,e};defer rows.Close()
+ for rows.Next(){var v telegramPublicDelivery;if e=rows.Scan(&v.ID,&v.Node,&v.Kind,&v.Phase,&v.State,&v.Created,&v.Finished,&v.Attempts,&v.HTTPStatus);e!=nil{return p,out,e};out=append(out,v)}
+ return p,out,rows.Err()
+}
+
+func registerTelegram(mux *http.ServeMux,db *sql.DB,authorized func(http.ResponseWriter,*http.Request)bool){
+ mux.HandleFunc("/api/v1/telegram",func(w http.ResponseWriter,r *http.Request){
+  if !authorized(w,r){return}
+  w.Header().Set("Cache-Control","no-store")
+  w.Header().Set("X-Content-Type-Options","nosniff")
+  if r.Method=="GET"{
+   p,rows,e:=readTelegramPublic(r.Context(),db);if e!=nil{http.Error(w,"database error",500);return}
+   w.Header().Set("Content-Type","application/json")
+   json.NewEncoder(w).Encode(struct{Settings telegramPublicSettings `json:"settings"`; Deliveries []telegramPublicDelivery `json:"deliveries"`}{p,rows});return
+  }
+  if r.Method!="POST"{http.Error(w,"method",405);return}
+  if r.Header.Get("Origin")==""||!sameOrigin(r){http.Error(w,"origin",403);return}
+  r.Body=http.MaxBytesReader(w,r.Body,4096);defer r.Body.Close()
+  var in struct{Action string `json:"action"`;telegramSettingsInput}
+  d:=json.NewDecoder(r.Body);d.DisallowUnknownFields()
+  if d.Decode(&in)!=nil||d.Decode(new(any))!=io.EOF{http.Error(w,"invalid request",400);return}
+  var e error
+  switch in.Action{
+  case "save":e=saveTelegramSettings(r.Context(),db,in.telegramSettingsInput,time.Now())
+  case "test":e=queueTelegramTest(r.Context(),db,time.Now())
+  default:http.Error(w,"invalid action",400);return
+  }
+  if errors.Is(e,errTelegramInvalid){http.Error(w,"invalid settings",400);return}
+  if errors.Is(e,errTelegramBusy){http.Error(w,"test rate limited or queue full",429);return}
+  if e!=nil{http.Error(w,"database error",500);return}
+  w.WriteHeader(204)
+ })
+}
+
+// A revision persists after clearing credentials, since SQLite free pages
+// can retain old values. Old backups without the table remain downloadable.
+func backupContainsTelegramSettings(ctx context.Context,path string)(bool,error){
+ db,e:=backupReadDB(path,true);if e!=nil{return false,e};defer db.Close()
+ var exists int
+ if e=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='telegram_settings'").Scan(&exists);e!=nil||exists==0{return false,e}
+ if e=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM telegram_settings").Scan(&exists);e!=nil{return false,e}
+ return exists>0,nil
+}

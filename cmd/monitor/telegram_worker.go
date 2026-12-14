@@ -41,6 +41,7 @@ func processTelegramDelivery(ctx context.Context,db *sql.DB,client *http.Client,
   return 0,cancelTelegramDelivery(ctx,db,d,now.Unix())
  }
  // A removed or rebound node must not deliver an obsolete event.
+ if d.Phase!="test"{
  var exists int
  e=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM alert_events a WHERE a.id=? AND a.node=? AND NOT EXISTS (SELECT 1 FROM agent_tokens t WHERE t.name=a.node AND t.hash='REVOKED')",d.EventID,d.Node).Scan(&exists)
  if e!=nil{return 0,e};if exists==0{return 0,cancelTelegramDelivery(ctx,db,d,now.Unix())}
@@ -48,10 +49,12 @@ func processTelegramDelivery(ctx context.Context,db *sql.DB,client *http.Client,
  if policies[d.Node].paused(d.Kind,now){
   return 0,cancelTelegramDelivery(ctx,db,d,now.Unix())
  }
+ }
  // Recheck the revision before dispatch; already in-flight HTTP cannot be recalled.
  current,currentRev,e:=readTelegramSettings(ctx,db);if e!=nil{return 0,e}
  if !current.Enabled||currentRev!=rev{return 0,cancelTelegramDelivery(ctx,db,d,now.Unix())}
  msg:=fmt.Sprintf("Monitor | %s\n节点: %s\n事件: %s\n时间: %s",d.Phase,d.Node,d.Kind,time.Unix(d.Created,0).UTC().Format(time.RFC3339))
+ if d.Phase=="test"{msg="Monitor | Telegram 测试通知"}
  r:=sendTelegram(ctx,client,current,msg)
  if ctx.Err()!=nil{return 0,ctx.Err()}
  delay:=3*time.Second;if r.RetryAfter>delay{delay=r.RetryAfter}
