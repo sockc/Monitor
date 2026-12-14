@@ -13,7 +13,7 @@ import (
 
 func TestTelegramNodeDisplayName(t *testing.T){
  db,e:=openDB(filepath.Join(t.TempDir(),"display.db"));if e!=nil{t.Fatal(e)};defer db.Close()
- ctx:=context.Background();now:=time.Now()
+ ctx:=context.Background();now:=time.Date(2026,12,14,17,27,46,0,time.UTC)
  const node="internal-node-id"
  if _,e=db.Exec("INSERT INTO telegram_settings VALUES(1,1,'123456:abcdefghijklmnopqrstuv','123',1)");e!=nil{t.Fatal(e)}
  if _,e=db.Exec("INSERT INTO node_latest(name,ts,payload) VALUES(?,?,?)",node,now.Unix(),`{"hostname":"router-host"}`);e!=nil{t.Fatal(e)}
@@ -29,6 +29,9 @@ func TestTelegramNodeDisplayName(t *testing.T){
   expectedTitle,expectedEvent:="Monitor | 告警","事件: 节点离线"
   if sent==1{expectedTitle,expectedEvent="Monitor | 恢复通知","事件: 节点恢复在线"}
   if !strings.Contains(body.Text,expectedTitle)||!strings.Contains(body.Text,expectedEvent)||strings.Contains(body.Text,"offline")||strings.Contains(body.Text,"firing")||strings.Contains(body.Text,"resolved"){t.Fatal(body.Text)}
+  expectedTime:="时间: 2026-12-15 01:27:46"
+  if sent==1{expectedTime="时间: 2026-12-15 01:27:47"}
+  if !strings.HasSuffix(body.Text,expectedTime){t.Fatal(body.Text)}
   sent++;return &http.Response{StatusCode:200,Body:io.NopCloser(strings.NewReader(`{"ok":true}`)),Header:make(http.Header)},nil
  })}
  if _,e=processTelegramDelivery(ctx,db,client,now);e!=nil||sent!=1{t.Fatal(sent,e)}

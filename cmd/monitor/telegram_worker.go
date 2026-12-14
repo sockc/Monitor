@@ -67,8 +67,8 @@ func processTelegramDelivery(ctx context.Context,db *sql.DB,client *http.Client,
  if d.Phase!="test"{
   name,e=readTelegramNodeName(ctx,db,d.Node);if e!=nil{return 0,e}
  }
- msg:=fmt.Sprintf("Monitor | %s\n节点: %s\n事件: %s\n时间: %s",telegramAlertPhaseLabel(d.Phase),name,telegramAlertKindLabel(d.Kind,d.Phase),time.Unix(d.Created,0).UTC().Format(time.RFC3339))
- if d.Phase=="lifecycle"{msg=fmt.Sprintf("Monitor | %s\n节点: %s\n时间: %s",lifecycleTelegramLabel(d.Kind),name,time.Unix(d.Created,0).UTC().Format(time.RFC3339))}
+ msg:=fmt.Sprintf("Monitor | %s\n节点: %s\n事件: %s\n时间: %s",telegramAlertPhaseLabel(d.Phase),name,telegramAlertKindLabel(d.Kind,d.Phase),telegramEventTime(d.Created))
+ if d.Phase=="lifecycle"{msg=fmt.Sprintf("Monitor | %s\n节点: %s\n时间: %s",lifecycleTelegramLabel(d.Kind),name,telegramEventTime(d.Created))}
  if isTelegramIPKind(d.Kind)&&d.Phase=="lifecycle"{
   var source string
   if e=db.QueryRowContext(ctx,"SELECT source FROM telegram_lifecycle WHERE id=? AND node=?",d.EventID,d.Node).Scan(&source);e!=nil{
@@ -76,9 +76,9 @@ func processTelegramDelivery(ctx context.Context,db *sql.DB,client *http.Client,
   }
   values:=strings.Split(source,"|")
   if len(values)!=3{return 0,cancelTelegramDelivery(ctx,db,d,now.Unix())}
-  msg=fmt.Sprintf("Monitor | %s\n节点: %s\n原地址: %s\n新地址: %s\n时间: %s",lifecycleTelegramLabel(d.Kind),name,values[1],values[2],time.Unix(d.Created,0).UTC().Format(time.RFC3339))
+  msg=fmt.Sprintf("Monitor | %s\n节点: %s\n原地址: %s\n新地址: %s\n时间: %s",lifecycleTelegramLabel(d.Kind),name,values[1],values[2],telegramEventTime(d.Created))
  }
- if d.Phase=="test"{msg="Monitor | Telegram 测试通知"}
+ if d.Phase=="test"{msg="Monitor | Telegram 测试通知\n时间: "+telegramEventTime(d.Created)}
  r:=sendTelegram(ctx,client,current,msg)
  if ctx.Err()!=nil{return 0,ctx.Err()}
  delay:=3*time.Second;if r.RetryAfter>delay{delay=r.RetryAfter}
