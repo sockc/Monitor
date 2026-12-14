@@ -23,8 +23,10 @@ func enqueueLifecycleTelegramTx(ctx context.Context,tx *sql.Tx,node,kind,source 
  result,e:=tx.ExecContext(ctx,"INSERT INTO telegram_lifecycle(node,kind,source,created) VALUES(?,?,?,?) ON CONFLICT(node,kind,source) DO NOTHING",node,kind,source,now);if e!=nil{return e}
  n,e:=result.RowsAffected();if e!=nil||n==0{return e}
  id,e:=result.LastInsertId();if e!=nil{return e}
- _,e=tx.ExecContext(ctx,`INSERT INTO telegram_deliveries(event_id,node,kind,phase,revision,created,next_attempt)
- SELECT ?,?,?,'lifecycle',revision,?,? FROM telegram_settings WHERE id=1 AND enabled=1 AND
- (SELECT COUNT(*) FROM telegram_deliveries WHERE state='pending')<1000`,id,node,kind,now,now)
+ _,e=tx.ExecContext(ctx,`INSERT INTO telegram_deliveries(event_id,node,kind,phase,revision,created,next_attempt,state,finished)
+ SELECT ?,?,?,'lifecycle',revision,?,?,
+ CASE WHEN (SELECT COUNT(*) FROM telegram_deliveries WHERE state='pending')>=1000 THEN 'dropped' ELSE 'pending' END,
+ CASE WHEN (SELECT COUNT(*) FROM telegram_deliveries WHERE state='pending')>=1000 THEN ? ELSE 0 END
+ FROM telegram_settings WHERE id=1 AND enabled=1`,id,node,kind,now,now,now)
  return e
 }

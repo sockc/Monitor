@@ -970,7 +970,7 @@ $('management-form').addEventListener('submit',async e=>{
 
 
 let agentOpData=null,agentOpBusy=false;
-const opLabels={queued:'等待领取',dispatched:'已下发，等待新进程连接',reconnected:'新进程已连接',expired:'未领取已过期',unknown:'结果未知，不自动重试',cancelled:'已取消'};
+const opLabels={queued:'等待领取',dispatched:'已下发，等待新进程连接',reconnected:'新进程已连接',expired:'未领取已过期',unknown:'结果未知，不自动重试',cancelled:'已取消',dropped:'队列已满，未发送'};
 function renderAgentOperationAvailability(){
  const name=$('agent-op-node').value,available=Boolean(agentOpData&&agentOpData.available[name]);
  const latest=(agentOpData?.operations||[]).find(a=>a.node===name),cooldown=latest&&Date.now()/1000-latest.created<180;
