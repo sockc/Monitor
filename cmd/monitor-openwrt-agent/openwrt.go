@@ -3,6 +3,7 @@ package main
 import (
  "context"
  "encoding/json"
+ "math"
  "os"
  "os/exec"
  "strconv"
@@ -123,7 +124,7 @@ func lanNeighborCount(device string)*uint64{
 // incorrectly imply a healthy, meaningful measurement.
 func parseTemp(raw string) (float64,bool) {
  v,err:=strconv.ParseFloat(strings.TrimSpace(raw),64)
- if err!=nil {return 0,false}
+ if err!=nil || math.IsNaN(v) || math.IsInf(v,0) {return 0,false}
  if v>1000 {v/=1000}
  if v<=0||v>125 {return 0,false}
  return v,true

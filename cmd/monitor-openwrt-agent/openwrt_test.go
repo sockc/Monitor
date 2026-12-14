@@ -23,7 +23,7 @@ func TestDefaultRouteSkipsTUN(t *testing.T) {
 }
 func TestTemperatureParsing(t *testing.T){
  for _,tt:=range []struct{raw string;want float64;valid bool}{
-  {"53456\n",53.456,true},{"42",42,true},{"-10",-10,false},{"400000",400,false},{"bad",0,false},
+  {"53456\n",53.456,true},{"42",42,true},{"-10",-10,false},{"400000",400,false},{"bad",0,false},{"NaN",0,false},{"+Inf",0,false},{"-Inf",0,false},
  } {v,ok:=parseTemp(tt.raw);if ok!=tt.valid||(ok&&v!=tt.want){t.Errorf("input=%q got=%v %v",tt.raw,v,ok)}}
 }
 
