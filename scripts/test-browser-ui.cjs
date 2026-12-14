@@ -6,14 +6,14 @@ const fs=require('node:fs');const path=require('node:path');
 const [fixture,out]=process.argv.slice(2);fs.mkdirSync(out,{recursive:true});
 const now=Math.floor(Date.now()/1000),seen=new Date().toISOString();
 const base={country_code:'DE',hostname:'test-host',public_ipv6:'2001:db8:abcd:1234:5678:90ab:cdef:1234',os:'Linux',arch:'amd64',agent_version:'v0.9.19.3',cpu:23.2,memory:52.1,disk:38.2,rx_speed:420000,tx_speed:120000,rx_bytes:120000000,tx_bytes:30000000,cpu_cores:4,memory_used:2147483648,memory_total:4294967296,disk_used:15000000000,disk_total:50000000000,uptime:123456,boot_time:new Date(Date.now()-123456000).toISOString(),online:true,last_seen:seen,group:'云服务器',location:'新加坡',profile:{price_value:20,price_currency:'USD',billing_cycle:'year',port_mbps:1000,has_ipv4:1,has_ipv6:0}};
-const nodes=[{...base,name:'n-online',display_name:'在线测试节点',sort_order:1,boot_stability:{first_seen:now-86400,last_seen:now,gap_count:3,server_overlap_count:1}},{...base,name:'n-offline',display_name:'离线测试节点',country_code:'US',online:false,last_seen:new Date(Date.now()-600000).toISOString(),sort_order:2},{...base,name:'n-pending',display_name:'等待接入',online:false,last_seen:'0001-01-01T00:00:00Z',sort_order:3},{...base,name:'n-router',display_name:'OpenWrt 路由器 · 很长的服务器名称测试',boot_stability:{first_seen:now-86400,last_seen:now,gap_count:0,server_overlap_count:0},os:'OpenWrt',group:'路由器',temperature_c:49.3,wan_interface:'eth0',sort_order:2.5}];
+const nodes=[{...base,name:'n-online',display_name:'在线测试节点',sort_order:1,boot_stability:{first_seen:now-86400,last_seen:now,gap_count:3,server_overlap_count:1}},{...base,name:'n-offline',display_name:'离线测试节点',country_code:'US',online:false,last_seen:new Date(Date.now()-600000).toISOString(),sort_order:2},{...base,name:'n-pending',display_name:'等待接入',online:false,last_seen:'0001-01-01T00:00:00Z',sort_order:3},{...base,name:'n-router',display_name:'OpenWrt 路由器 · 很长的服务器名称测试',boot_stability:{first_seen:now-86400,last_seen:now,gap_count:0,server_overlap_count:0},os:'OpenWrt',group:'路由器',temperature_c:49.3,public_ipv4:'203.0.113.25',wan_interface:'eth0',sort_order:2.5}];
 const periods=Object.fromEntries(nodes.map(n=>[n.name,{timezone:'UTC',quota_gb:1000,today_rx:2000,today_tx:3000,month_rx:24000000000,month_tx:12000000000,has_samples:true,expires_on:''}]));
 const settings={offline_seconds:60,cpu_threshold:90,memory_threshold:90,disk_threshold:90,duration_seconds:60,webhook:''};
 const points=Array.from({length:12},(_,i)=>({time:now-(12-i)*1800,cpu:20+i*3,memory:50+i,disk:33,cpu_min:10,cpu_max:85,memory_min:30,memory_max:80,disk_min:30,disk_max:35,count:12}));
 const traffic={rx:900000,tx:120000,buckets:points.map(p=>({time:p.time,rx:75000,tx:10000}))};
 const storage={db_bytes:106954752,wal_bytes:262144,shm_bytes:32768,free_page_bytes:1048576,disk_free:68*1073741824,disk_total:145*1073741824,disk_known:true,low:false,auto_vacuum:2,archived_alerts:10,backup_bytes:19922944,managed_backup_bytes:19922944,backup_count:1,backup_updated:now,history_paused:false,pause_reason:'',db_limit_mb:256,backup_limit_mb:512};
 const policyDefault={mode:'light',days:30,db_limit_mb:256,backup_limit_mb:512};
-const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'application/javascript; charset=utf-8'};
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'application/javascript; charset=utf-8','.svg':'image/svg+xml','.png':'image/png'};
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try{
@@ -198,6 +198,17 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8'
   assert.match(await page.locator('#boot-stability-current').innerText(),/尚无有效开机观测周期/);
   assert.doesNotMatch(await page.locator('#boot-stability-current').innerText(),/3 次/);
   await checkOverflow('pending boot details');
+  await click('#detail-back');await page.locator('#nodes [data-node="n-router"] .identity-text').click();await click('[data-detail-tab="system"]');
+  assert.match(await page.locator('#detail-addresses').innerText(),/203\.0\.113\.25/);
+  assert.match(await page.locator('#detail-addresses').innerText(),/2001:db8:abcd:1234:5678:90ab:cdef:1234/);
+  assert.match(await page.locator('#detail-info').innerText(),/OpenWrt/);
+  assert.match(await page.locator('#detail-hardware').innerText(),/Overlay 可写剩余/);
+  assert.match(await page.locator('#detail-hardware').innerText(),/49\.3 °C/);
+  await checkPageThemes('system details','#detail-system .history-panel');
+  assert.ok(await page.locator('#detail-addresses > div').evaluateAll(els=>els.every(e=>e.scrollWidth<=e.clientWidth+2)));
+  assert.equal(await page.locator('.monitor-brand .brand-logo').evaluate(el=>el.complete&&el.naturalWidth>0),true);
+  assert.equal(await page.locator('link[rel="apple-touch-icon"]').getAttribute('href'),'/static/monitor-touch.png');
+  await page.screenshot({path:path.join(out,label+'-system-details.png'),fullPage:true});
   await click('[data-view="statistics"]');
   await page.locator('#history-hours').selectOption('8760');
   await page.waitForFunction(()=>document.getElementById('traffic-summary').textContent.includes('最近30天'));

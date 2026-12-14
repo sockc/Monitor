@@ -15,7 +15,7 @@ func TestV020UIContracts(t *testing.T){
  for _,route:=range []string{"/static/style.css","/static/auth.css","/static/app.js"}{
   w:=httptest.NewRecorder();staticHandler().ServeHTTP(w,httptest.NewRequest("GET",route,nil))
   if w.Code!=200||w.Body.Len()==0{t.Errorf("missing static asset %s",route)}
-  if route=="/static/style.css"&&!strings.HasSuffix(w.Body.String(),uiV021CSS){t.Error("wrong final CSS cascade")}
+  if route=="/static/style.css"&&!strings.HasSuffix(w.Body.String(),uiV021CSS+monitorBrandCSS+systemDetailsCSS){t.Error("wrong final CSS cascade")}
  }
 }
 func TestV020BrowserFixture(t *testing.T){
@@ -25,5 +25,5 @@ func TestV020BrowserFixture(t *testing.T){
  write("index.html",dashboardHTML)
  w:=httptest.NewRecorder();authPage(w,false);write("login.html",w.Body.String())
  w=httptest.NewRecorder();authPage(w,true);write("setup.html",w.Body.String())
- for _,name:=range []string{"style.css","app.js","auth.css"}{w=httptest.NewRecorder();staticHandler().ServeHTTP(w,httptest.NewRequest("GET","/static/"+name,nil));if w.Code!=200{t.Fatal(w.Code)};write(name,w.Body.String())}
+ for _,name:=range []string{"style.css","app.js","auth.css","monitor.svg","monitor-touch.png"}{w=httptest.NewRecorder();staticHandler().ServeHTTP(w,httptest.NewRequest("GET","/static/"+name,nil));if w.Code!=200{t.Fatal(w.Code)};write(name,w.Body.String())}
 }

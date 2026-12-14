@@ -20,6 +20,7 @@ import (
  "time"
 
  "github.com/sockc/Monitor/internal/netprobe"
+ "github.com/sockc/Monitor/internal/publicip"
  "github.com/sockc/Monitor/internal/agentstability"
 )
 
@@ -46,6 +47,8 @@ type sample struct {
  NetworkICMPLossPercent *float64 `json:"network_icmp_loss_percent,omitempty"`
  NetworkCheckedAt int64 `json:"network_checked_at,omitempty"`
  TemperatureC *float64 `json:"temperature_c,omitempty"`
+ PublicIPv4 string `json:"public_ipv4,omitempty"`
+ PublicIPv6 string `json:"public_ipv6,omitempty"`
  WANInterface string `json:"wan_interface,omitempty"`
  WAN6Interface string `json:"wan6_interface,omitempty"`
  OverlayFree uint64 `json:"overlay_free,omitempty"`
@@ -146,11 +149,14 @@ func main(){
  qualitySampler:=&netprobe.Sampler{}
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
  qualitySampler.Start(ctx,c.Server)
+ ipSampler:=publicip.NewSampler()
+ if os.Getenv("MONITOR_IP_DETECTION_ENABLED")!="0"{ipSampler.Start(ctx,version)}
  log.Printf("OpenWrt monitor agent %s started",version)
  journal:=agentstability.NewJournal("/tmp/monitor-agent-stability",c.Server,c.Name,c.Token,agentstability.SystemBootID())
  failures:=0
  for ctx.Err()==nil {
   s,next:=collect(c.Name,prev);prev=next;s.BootID=journal.BootID();s.ReportIntervalSeconds=int64(c.Interval)
+  ips:=ipSampler.Snapshot();s.PublicIPv4=ips.IPv4;s.PublicIPv6=ips.IPv6
   quality:=qualitySampler.Snapshot();s.NetworkRTTMS=quality.RTTMS;s.NetworkFailurePercent=quality.FailurePercent;s.NetworkICMPLossPercent=quality.ICMPLossPercent;s.NetworkCheckedAt=quality.CheckedAt
   delay:=time.Duration(c.Interval)*time.Second
   attempt:=time.Now()
