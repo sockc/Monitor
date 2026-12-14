@@ -75,7 +75,7 @@ if [[ "$MODE" == server ]];then
  fi
 fi
 echo "[3/5] Installing verified binary"
-if [[ "$VERSION" == v0.9.23 || "$VERSION" == v0.9.24 || "$VERSION" == v0.9.25 || "$VERSION" == v0.9.26 || "$VERSION" == v0.9.27 || "$VERSION" == v0.9.28 || "$VERSION" == v0.9.29 ]] && systemctl is-active --quiet monitor-agent.service;then
+if [[ "$(printf '%s\n' v0.9.23 "$VERSION" | sort -V | head -1)" == v0.9.23 ]] && systemctl is-active --quiet monitor-agent.service;then
  provision_agent_state "$STATE_DROPIN" /var/lib/monitor-agent || { echo "Agent state provisioning failed; binary unchanged" >&2;exit 1; }
 fi
 cp -p /usr/local/bin/monitor "$T/previous"

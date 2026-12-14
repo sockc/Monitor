@@ -40,8 +40,8 @@ ARCH="$(detect_arch)"
 BIN="monitor-openwrt-linux-$ARCH"
 [ -f "$CFG" ] && [ -x "$INIT" ] && [ -x "$APP" ] || { echo "Install Agent first" >&2; exit 1; }
 TMP="$(mktemp -d /tmp/monitor-upgrade.XXXXXX)"
-STAGE=/usr/bin/.monitor-agent-next.$
-MANAGER_STAGE=/usr/sbin/.monitor-agentctl-next.$
+STAGE=/usr/bin/.monitor-agent-next.$$
+MANAGER_STAGE=/usr/sbin/.monitor-agentctl-next.$$
 finish(){ rm -f "$STAGE" "$MANAGER_STAGE" "$TMP/new" "$TMP/SHA256SUMS" "$TMP/previous" "$TMP/$BIN" "$TMP/release.json" "$TMP/monitor-openwrt-agentctl"; rmdir "$TMP" 2>/dev/null || true; }
 trap finish EXIT
 download(){

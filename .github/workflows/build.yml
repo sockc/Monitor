@@ -60,7 +60,7 @@ jobs:
         run: |
           mkdir -p dist
           go build -trimpath -ldflags="-s -w" -o dist/monitor-linux-${GOARCH} ./cmd/monitor
-          if [ "$GOARCH" = amd64 ]; then tar -czf dist/monitor-agent-upgrade-worker.tar.gz -C scripts agent-upgrade-worker.py monitor-agent-upgrade.service monitor-agent-upgrade.timer; fi
+          if [ "$GOARCH" = amd64 ]; then tar -czf dist/monitor-agent-upgrade-worker.tar.gz -C scripts agent-upgrade-worker.py monitor-agent-upgrade.service monitor-agent-upgrade.timer; cp scripts/monitorctl dist/monitorctl-linux; cp scripts/install-release.sh scripts/upgrade.sh scripts/backup.sh scripts/maintain-db.sh dist/; fi
           sha256sum dist/* > dist/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
@@ -210,10 +210,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd dist && sha256sum monitor-linux-* monitor-openwrt-linux-* monitor-openwrt-agentctl install-openwrt.sh monitor-windows-amd64.exe install-windows.ps1 monitorctl.cmd monitor-agent-upgrade-worker.tar.gz > SHA256SUMS)
+          (cd dist && sha256sum monitor-linux-* monitor-openwrt-linux-* monitor-openwrt-agentctl install-openwrt.sh monitor-windows-amd64.exe install-windows.ps1 monitorctl.cmd monitorctl-linux install-release.sh upgrade.sh backup.sh maintain-db.sh monitor-agent-upgrade-worker.tar.gz > SHA256SUMS)
           HEAD_SHA="$(gh api repos/${{ github.repository }}/git/ref/heads/main --jq .object.sha)"
           if [ "$HEAD_SHA" != "${{ github.sha }}" ]; then echo "Skipping outdated run"; exit 0; fi
           if gh release view v0.9.29 --repo "${{ github.repository }}" >/dev/null 2>&1; then
             echo "Release already exists; refusing to replace published binaries"; exit 1
           fi
-          gh release create v0.9.29 dist/monitor-linux-* dist/monitor-openwrt-linux-* dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/install-windows.ps1 dist/monitorctl.cmd dist/monitor-agent-upgrade-worker.tar.gz dist/SHA256SUMS --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Monitor V0.9.29" --notes "V0.9.29: self-hosted Monitor branding, favicon and touch icon; compact navigation and responsive network/system/hardware details. Shared IPv4/IPv6 outbound detection for Linux, Windows and OpenWrt every two minutes, independent of telemetry and the 12-hour location lookup. Existing identities, credentials, historical data and alert logic retained. OpenWrt actual connectivity and iOS home-screen installation require device verification."
+          gh release create v0.9.29 dist/monitor-linux-* dist/monitor-openwrt-linux-* dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/install-windows.ps1 dist/monitorctl.cmd dist/monitorctl-linux dist/install-release.sh dist/upgrade.sh dist/backup.sh dist/maintain-db.sh dist/monitor-agent-upgrade-worker.tar.gz dist/SHA256SUMS --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Monitor V0.9.29" --notes "V0.9.29: self-hosted Monitor branding, favicon and touch icon; compact navigation and responsive network/system/hardware details. Shared IPv4/IPv6 outbound detection for Linux, Windows and OpenWrt every two minutes, independent of telemetry and the 12-hour location lookup. Existing identities, credentials, historical data and alert logic retained. OpenWrt actual connectivity and iOS home-screen installation require device verification."
