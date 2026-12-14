@@ -115,7 +115,7 @@ bindHistoryPoint('history-chart','history-point','history');
 bindHistoryPoint('detail-chart','detail-point','detail');
 async function drawHistory(){if(document.hidden||$('view-statistics').hidden)return;const ticket=++historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value,metricValue=$('history-metric').value;if(!name)return;try{const r=await fetch('/api/v1/history?name='+encodeURIComponent(name)+'&hours='+encodeURIComponent($('history-hours').value));if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('history-metric').value!==metricValue||$('view-statistics').hidden)return;historyChartPoints=data;historyChartCursor=-1;$('history-legend').dataset.metric=metricValue;$('history-point').textContent=data.length?'触摸或移动到曲线上查看具体数值':'当前时间段没有监控采样';paintResourceChart($('history-chart'),data,[metricValue],hours);$('history-status').textContent=data.length+' 个采样区间';drawTraffic()}catch(e){if(ticket===historyFetchSequence){historyChartPoints=[];paintResourceChart($('history-chart'),[],[metricValue],hours);$('history-point').textContent='历史数据暂不可用';$('history-status').textContent='历史数据获取失败：'+e.message}}}
 ['history-name','history-hours','history-metric'].forEach(k=>document.addEventListener('change',e=>{if(e.target.id===k){historyChartPoints=[];historyChartCursor=-1;paintResourceChart($('history-chart'),[],[$('history-metric').value],$('history-hours').value);$('history-point').textContent='正在读取历史数据…';$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren();drawHistory()}}));async function drawTraffic(){if(document.hidden||$('view-statistics').hidden)return;const ticket=historyFetchSequence,name=$('history-name').value,hours=$('history-hours').value;if(!name)return;try{const r=await fetch('/api/v1/traffic?name='+encodeURIComponent(name)+'&hours='+(hours==='8760'?'720':hours));if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(ticket!==historyFetchSequence||$('history-name').value!==name||$('history-hours').value!==hours||$('view-statistics').hidden)return;$('traffic-summary').textContent=hours==='8760'?'365天资源趋势 · 流量仅查询最近30天':'统计范围内的采样增量';$('traffic-kpis').innerHTML=storageKPI('接收流量',formatBytes(d.rx),'下载')+storageKPI('发送流量',formatBytes(d.tx),'上传')+storageKPI('合计',formatBytes(d.rx+d.tx),'接收 + 发送');const shown=d.buckets.slice(-24),max=Math.max(1,...shown.map(b=>b.rx+b.tx));$('traffic-bars').innerHTML=shown.length?shown.map(b=>'<div class="item traffic-row"><span>'+esc(new Date(b.time*1000).toLocaleString())+'</span><div class="traffic-stack" aria-label="'+esc('接收 '+formatBytes(b.rx)+'，发送 '+formatBytes(b.tx))+'"><i style="width:'+(b.rx/max*100)+'%"></i><i style="width:'+(b.tx/max*100)+'%"></i></div><strong>'+formatBytes(b.rx+b.tx)+'</strong></div>').join(''):'<p class="muted">当前范围没有流量记录</p>'}catch(e){if(ticket===historyFetchSequence&&$('history-name').value===name){$('traffic-summary').textContent='流量查询失败：'+e.message;$('traffic-kpis').replaceChildren();$('traffic-bars').replaceChildren()}}}
-function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;if(tab!=='nodes')closeAddMenu();document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage'){refreshStorage();loadStoragePolicy();loadWebBackups()}if(tab==='management'){loadManagementPolicy();loadAgentOperations();loadUpgradeInventory();}if(tab==='nodes'&&typeof renderNodeCosts==='function'&&cachedNodes.length)renderNodeCosts(cachedNodes)}
+function switchSettingsTab(tab){if(tab!=='nodes'&&document.getElementById('settings-nodes')&&!document.getElementById('settings-nodes').hidden&&!confirmPendingEdits())return;if(tab!=='nodes')closeAddMenu();document.querySelectorAll('.settings-tab').forEach(b=>{const selected=b.dataset.settingsTab===tab;b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));b.tabIndex=0});document.querySelectorAll('.settings-pane').forEach(p=>p.hidden=p.id!=='settings-'+tab);if(tab==='storage'){refreshStorage();loadStoragePolicy();loadWebBackups()}if(tab==='alerts'){loadTelegram()}if(tab==='management'){loadManagementPolicy();loadAgentOperations();loadUpgradeInventory();}if(tab==='nodes'&&typeof renderNodeCosts==='function'&&cachedNodes.length)renderNodeCosts(cachedNodes)}
 document.querySelectorAll('.settings-tab').forEach(b=>b.addEventListener('click',()=>switchSettingsTab(b.dataset.settingsTab)));
 let addAnchor=null,addBusy=false,pendingInstall=null,addStatusTimer=0;
 function closeAddMenu(){if(addBusy)return;$('add-menu').hidden=true;if(addAnchor)addAnchor.setAttribute('aria-expanded','false')}
@@ -1059,5 +1059,55 @@ async function webBackupAction(action,id=''){
 }
 $('web-backup-refresh').addEventListener('click',loadWebBackups);
 $('web-backup-create').addEventListener('click',()=>webBackupAction('create'));
+
+
+let telegramBusy=false,telegramDirty=false,telegramSaved=null;
+function renderTelegramDeliveries(rows){
+ const root=$('telegram-deliveries');root.replaceChildren();
+ const states={pending:'等待发送',sent:'已发送',failed:'发送失败',cancelled:'已取消'};
+ for(const v of (Array.isArray(rows)?rows:[])){
+  const item=document.createElement('div'),title=document.createElement('strong'),sub=document.createElement('small');
+  title.textContent=(v.phase==='test'?'测试通知':(v.node||'Monitor')+' · '+alertName(v.kind)+(v.phase==='resolved'?' · 恢复':' · 告警'))+' · '+(states[v.state]||v.state);
+  sub.textContent=new Date(v.created*1000).toLocaleString()+' · 尝试 '+v.attempts+' 次'+(v.http_status?' · HTTP '+v.http_status:'');
+  item.append(title,sub);root.append(item);
+ }
+ if(!root.childElementCount)root.textContent='暂无投递记录';
+}
+function telegramControls(){
+ $('telegram-refresh').disabled=telegramBusy;
+ $('telegram-form').querySelectorAll('input,button[type=submit]').forEach(x=>x.disabled=telegramBusy);
+ $('telegram-test').disabled=telegramBusy||telegramDirty||!telegramSaved||!telegramSaved.enabled||!telegramSaved.configured;
+ $('telegram-clear').disabled=telegramBusy||!telegramSaved||!telegramSaved.configured;
+}
+async function loadTelegram(){
+ if(telegramBusy)return;telegramBusy=true;telegramControls();
+ try{
+  const r=await fetch('/api/v1/telegram',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
+  const d=await r.json();telegramSaved=d.settings;
+  if(!telegramDirty){$('telegram-enabled').checked=!!d.settings.enabled;$('telegram-chat').value=d.settings.chat_id||'';}
+  $('telegram-configured').textContent=d.settings.configured?'已保存凭据':'尚未保存凭据';
+  renderTelegramDeliveries(d.deliveries);
+ }catch(e){$('telegram-status').textContent='读取失败，请重试'}
+ finally{telegramBusy=false;telegramControls()}
+}
+async function submitTelegram(action){
+ if(telegramBusy)return;telegramBusy=true;telegramControls();
+ try{
+  let payload={action:action==='clear'?'save':action};
+  if(action==='save')Object.assign(payload,{enabled:$('telegram-enabled').checked,chat_id:$('telegram-chat').value.trim(),token:$('telegram-token').value.trim()});
+  if(action==='clear')Object.assign(payload,{enabled:false,clear_token:true});
+  const r=await fetch('/api/v1/telegram',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  if(!r.ok){$('telegram-status').textContent=r.status===429?'发送过于频繁或队列已满':r.status===400?'配置无效，请检查 Token 与 Chat ID':'操作失败，请重试';return}
+  if(action!=='test'){telegramDirty=false;$('telegram-token').value=''}
+  $('telegram-status').textContent=action==='test'?'已加入发送队列，请刷新投递记录':action==='clear'?'凭据已清除':'已保存';
+ }catch(e){$('telegram-status').textContent='请求失败，请重试';return}
+ finally{telegramBusy=false;telegramControls()}
+ await loadTelegram();
+}
+$('telegram-form').addEventListener('input',()=>{telegramDirty=true;telegramControls()});
+$('telegram-form').addEventListener('submit',e=>{e.preventDefault();submitTelegram('save')});
+$('telegram-refresh').addEventListener('click',loadTelegram);
+$('telegram-test').addEventListener('click',()=>submitTelegram('test'));
+$('telegram-clear').addEventListener('click',()=>{if(confirm('关闭 Telegram 并清除已保存的 Bot Token？'))submitTelegram('clear')});
 
 refresh();alertsLoad();loadNodeLimits();refreshPeriods();startPolling();`

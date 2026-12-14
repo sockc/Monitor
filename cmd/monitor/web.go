@@ -142,7 +142,16 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
       <div class="form-actions"><button type="submit" class="primary-btn">保存告警规则</button><span id="alerts-status" class="form-feedback" role="status"></span></div>
      </form>
     </section>
-   </div>
+       <section class="settings-card"><div class="settings-card-heading"><div><h3>Telegram 通知</h3><p class="muted">复用现有告警及维护静默规则。Bot Token 仅用于服务端发送，不回显。</p></div><button type="button" class="subtle-btn" id="telegram-refresh">刷新</button></div>
+     <form id="telegram-form" class="settings-form" autocomplete="off">
+      <label class="form-field"><span>启用通知</span><input type="checkbox" id="telegram-enabled"></label>
+      <label class="form-field"><span>Bot Token</span><input type="password" id="telegram-token" maxlength="160" autocomplete="new-password" placeholder="留空保留已保存凭据"><small id="telegram-configured"></small></label>
+      <label class="form-field"><span>Chat ID</span><input type="text" id="telegram-chat" maxlength="20" autocomplete="off" placeholder="-100…"></label>
+      <div class="form-actions"><button type="submit" class="primary-btn">保存通知设置</button><button type="button" id="telegram-test" class="subtle-btn" disabled>测试发送</button><button type="button" id="telegram-clear" class="danger-btn" disabled>清除凭据</button><span id="telegram-status" class="form-feedback" role="status"></span></div>
+     </form>
+     <details><summary>最近投递记录</summary><div id="telegram-deliveries" class="detail-data-grid"></div></details>
+    </section>
+</div>
    <div class="settings-pane" id="settings-management" role="tabpanel" hidden>
     <div class="settings-pane-heading"><div><h2>节点策略</h2><p class="muted">单节点告警配置及限时维护，不影响实时监控、流量和历史数据。</p></div><button type="button" id="management-refresh" class="subtle-btn">刷新</button></div>
     <section class="settings-card"><div class="settings-card-heading"><h3>独立告警与维护窗口</h3></div><form id="management-form" class="settings-form">
