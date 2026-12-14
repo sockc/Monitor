@@ -51,7 +51,7 @@ jobs:
           go test -run '^$' -bench BenchmarkResourceStorageModes -benchmem -benchtime=1x ./cmd/monitor
       - name: Race regression (AMD64 runner only)
         if: matrix.arch == 'amd64'
-        run: go test -race ./cmd/monitor ./internal/netprobe ./internal/agentstability
+        run: go test -race ./cmd/monitor ./internal/netprobe ./internal/agentstability ./internal/publicip
       - name: Build
         env:
           GOOS: linux
@@ -90,7 +90,7 @@ jobs:
           for target in arm64 amd64 armv7; do
             arch="$target"
             if [ "$target" = armv7 ]; then arch=arm; fi
-            GOARCH="$arch" GOARM=7 go build -trimpath -ldflags="-s -w -X main.version=v0.9.28" -o "dist/monitor-openwrt-linux-$target" ./cmd/monitor-openwrt-agent
+            GOARCH="$arch" GOARM=7 go build -trimpath -ldflags="-s -w -X main.version=v0.9.29" -o "dist/monitor-openwrt-linux-$target" ./cmd/monitor-openwrt-agent
             file "dist/monitor-openwrt-linux-$target"
             test "$(wc -c < "dist/monitor-openwrt-linux-$target")" -le 6291456
           done
@@ -205,14 +205,14 @@ jobs:
           pattern: monitor-*
           path: dist
           merge-multiple: true
-      - name: Publish V0.9.28
+      - name: Publish V0.9.29
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum monitor-linux-* monitor-openwrt-linux-* monitor-openwrt-agentctl install-openwrt.sh monitor-windows-amd64.exe monitor-agent-upgrade-worker.tar.gz > SHA256SUMS)
           HEAD_SHA="$(gh api repos/${{ github.repository }}/git/ref/heads/main --jq .object.sha)"
           if [ "$HEAD_SHA" != "${{ github.sha }}" ]; then echo "Skipping outdated run"; exit 0; fi
-          if gh release view v0.9.28 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          if gh release view v0.9.29 --repo "${{ github.repository }}" >/dev/null 2>&1; then
             echo "Release already exists; refusing to replace published binaries"; exit 1
           fi
-          gh release create v0.9.28 dist/monitor-linux-* dist/monitor-openwrt-linux-* dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/monitor-agent-upgrade-worker.tar.gz dist/SHA256SUMS --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Monitor V0.9.28" --notes "V0.9.28: responsive settings and network summary, concise installation README, Chinese Telegram alerts with user-defined node names, optional IPv4/IPv6 changes and OpenWrt WAN reconnect notifications. IP changes are confirmed by three valid reports and coalesced for 120 seconds. New network switches default off. Existing agent protocol, credentials and history retained. Physical WAN reconnect and real Telegram delivery of new events require manual verification."
+          gh release create v0.9.29 dist/monitor-linux-* dist/monitor-openwrt-linux-* dist/monitor-openwrt-agentctl dist/install-openwrt.sh dist/monitor-windows-amd64.exe dist/monitor-agent-upgrade-worker.tar.gz dist/SHA256SUMS --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Monitor V0.9.29" --notes "V0.9.29: self-hosted Monitor branding, favicon and touch icon; compact navigation and responsive network/system/hardware details. Shared IPv4/IPv6 outbound detection for Linux, Windows and OpenWrt every two minutes, independent of telemetry and the 12-hour location lookup. Existing identities, credentials, historical data and alert logic retained. OpenWrt actual connectivity and iOS home-screen installation require device verification."
