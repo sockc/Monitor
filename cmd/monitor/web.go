@@ -15,7 +15,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
   <div class="dashboard-toolbar-head">
    <div class="toolbar-label"><h3>服务器列表</h3><span id="node-visible-count" class="muted">—</span></div>
    <div class="dashboard-toolbar-actions">
-    <div class="overview-network-strip" aria-label="全局网络汇总"><div><span>↓ 实时下载</span><strong id="overview-rx">—</strong></div><div><span>↑ 实时上传</span><strong id="overview-tx">—</strong></div><div title="各节点按配置时区统计的自然月采样流量之和；不受套餐重置日影响；共享链路可能重复计算"><span>本月节点流量合计</span><strong id="overview-month">—</strong><small id="overview-month-coverage">等待流量数据</small></div></div>
+    <div class="overview-network-strip" aria-label="全局网络汇总"><div class="network-total network-rx"><span>↓ 下载</span><strong id="overview-rx">—</strong></div><div class="network-total network-tx"><span>↑ 上传</span><strong id="overview-tx">—</strong></div><div class="network-total network-month" title="各节点按配置时区统计的自然月采样流量之和；不受套餐重置日影响；共享链路可能重复计算"><span>本月流量</span><strong id="overview-month">—</strong><small id="overview-month-coverage">等待统计</small></div></div>
     <div class="add-node-anchor"><button type="button" class="primary-btn" id="add-node" aria-expanded="false" aria-controls="add-menu">＋ 添加</button></div>
     <div class="layout-switch" role="group" aria-label="服务器显示方式"><button type="button" class="layout-button" data-layout="cards">标准</button><button type="button" class="layout-button active" data-layout="compact">紧凑</button><button type="button" class="layout-button" data-layout="list">列表</button><select id="mobile-layout-select" aria-label="服务器显示方式"><option value="cards">标准</option><option value="compact" selected>紧凑</option><option value="list">列表</option></select></div>
    </div>

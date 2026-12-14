@@ -360,4 +360,18 @@ main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary
  #view-overview .overview-headline .summary-strip>div{padding:5px 2px!important}
  #view-overview .overview-headline .summary-strip>div>div{gap:3px!important}
 }
+/* V0.9.28: aligned network totals; keep coverage on narrow screens. */
+#view-overview .dashboard-toolbar-actions .overview-network-strip{display:grid;grid-template-columns:repeat(2,minmax(76px,1fr)) minmax(112px,1.3fr);align-items:stretch;gap:0;flex:0 1 334px;padding:4px 0;border:1px solid var(--m-line);border-radius:9px;background:var(--m-inset);box-sizing:border-box}
+#view-overview .dashboard-toolbar-actions .overview-network-strip>.network-total{display:grid;grid-template-rows:auto auto auto;align-content:start;justify-content:start;gap:2px;padding:3px 10px;min-width:0;white-space:normal;border-radius:0}
+#view-overview .dashboard-toolbar-actions .overview-network-strip>.network-total+.network-total{border-left:1px solid var(--m-line)}
+#view-overview .dashboard-toolbar-actions .overview-network-strip>.network-total>span{font-size:11px;line-height:1.25;white-space:nowrap}
+#view-overview .dashboard-toolbar-actions .overview-network-strip strong{font-size:14px;line-height:1.25;font-variant-numeric:tabular-nums;white-space:nowrap}
+#view-overview .dashboard-toolbar-actions #overview-month-coverage{display:block;font-size:10px;line-height:1.25;white-space:nowrap}
+@media(max-width:779px){
+ #view-overview .dashboard-toolbar-actions .overview-network-strip{grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,1.2fr);flex:1 1 100%;width:100%;padding:3px 0}
+ #view-overview .dashboard-toolbar-actions .overview-network-strip>.network-total{padding:3px 6px}
+ #view-overview .dashboard-toolbar-actions .overview-network-strip strong{font-size:12px}
+ #view-overview .dashboard-toolbar-actions .overview-network-strip>.network-total>span{font-size:10px}
+ #view-overview .dashboard-toolbar-actions #overview-month-coverage{font-size:9px}
+}
 `
