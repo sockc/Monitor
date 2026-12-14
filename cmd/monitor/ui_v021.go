@@ -23,7 +23,6 @@ body>header #nav-search-toggle[aria-expanded=true]{color:var(--m-accent)!importa
 .overview-network-strip strong{font-size:15px;color:var(--m-text);font-variant-numeric:tabular-nums;white-space:nowrap}
 .overview-network-strip>div:first-child strong{color:var(--m-cpu)}
 .overview-network-strip>div:nth-child(2) strong{color:var(--m-disk)}
-#overview-month-coverage{font-size:10px;color:var(--m-muted);flex-basis:100%;text-align:right}
 .overview-ratio-track{width:100%;height:4px;border-radius:8px;background:var(--m-grid);overflow:hidden}
 .overview-ratio-track i{height:100%;display:block;background:var(--m-good);border-radius:8px}
 #view-overview .server-grid[data-layout=cards] .dashboard-node.glass-node,#view-overview .server-grid[data-layout=compact] .dashboard-node.glass-node{text-align:left!important;padding:14px!important;gap:8px!important}
@@ -67,7 +66,6 @@ body>header #nav-search-toggle[aria-expanded=true]{color:var(--m-accent)!importa
  .overview-network-strip{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:5px 0 8px}
  .overview-network-strip>div{padding:6px 7px;gap:3px;font-size:10px}
  .overview-network-strip strong{font-size:12px}
- #overview-month-coverage{font-size:9px}
  #view-overview .server-grid[data-layout=compact] .dashboard-node.glass-node{padding:10px!important}
  #view-overview .server-grid[data-layout=cards] .dashboard-node.glass-node{padding:12px!important}
 }
@@ -350,14 +348,67 @@ main :is(#view-settings,#view-detail,#view-statistics,#view-alerts) :is(.primary
 #view-overview .dashboard-toolbar-actions .overview-network-strip{display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;margin:0;min-width:0;max-width:100%;flex:0 1 auto}
 #view-overview .dashboard-toolbar-actions .overview-network-strip>div{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;padding:3px 0;border:0;background:transparent;white-space:nowrap;font-size:11px}
 #view-overview .dashboard-toolbar-actions .overview-network-strip strong{font-size:12px}
-#view-overview .dashboard-toolbar-actions #overview-month-coverage{font-size:9px;flex-basis:auto;white-space:nowrap}
 @media(max-width:779px){
  #view-overview .dashboard-toolbar-head .dashboard-toolbar-actions{flex:1 1 100%!important;justify-content:flex-end!important}
  #view-overview .dashboard-toolbar-actions .overview-network-strip{flex:1 1 100%;justify-content:space-between;gap:3px 7px}
  #view-overview .dashboard-toolbar-actions .overview-network-strip>div{font-size:10px;gap:3px}
  #view-overview .dashboard-toolbar-actions .overview-network-strip strong{font-size:11px}
- #view-overview .dashboard-toolbar-actions #overview-month-coverage{display:none}
  #view-overview .overview-headline .summary-strip>div{padding:5px 2px!important}
  #view-overview .overview-headline .summary-strip>div>div{gap:3px!important}
+}
+/* V0.9.28: aligned network totals; keep coverage on narrow screens. */
+#view-overview .dashboard-toolbar-actions .overview-network-strip{display:grid;grid-template-columns:repeat(2,minmax(76px,1fr)) minmax(112px,1.3fr);align-items:stretch;gap:0;flex:0 1 334px;padding:4px 0;border:1px solid var(--m-line);border-radius:9px;background:var(--m-inset);box-sizing:border-box}
+#view-overview .dashboard-toolbar-actions .overview-network-strip>.network-total{display:grid;grid-template-rows:auto auto;align-content:start;justify-content:start;gap:2px;padding:3px 10px;min-width:0;white-space:normal;border-radius:0}
+#view-overview .dashboard-toolbar-actions .overview-network-strip>.network-total+.network-total{border-left:1px solid var(--m-line)}
+#view-overview .dashboard-toolbar-actions .overview-network-strip>.network-total>span{font-size:11px;line-height:1.25;white-space:nowrap}
+#view-overview .dashboard-toolbar-actions .overview-network-strip strong{font-size:14px;line-height:1.25;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:779px){
+ #view-overview .dashboard-toolbar-actions .overview-network-strip{grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,1.2fr);flex:1 1 100%;width:100%;padding:3px 0}
+ #view-overview .dashboard-toolbar-actions .overview-network-strip>.network-total{padding:3px 6px}
+ #view-overview .dashboard-toolbar-actions .overview-network-strip strong{font-size:12px}
+ #view-overview .dashboard-toolbar-actions .overview-network-strip>.network-total>span{font-size:10px}
+}
+/* V0.9.28: compact admin forms, scoped to settings only. */
+#view-settings .settings-content,#view-settings .settings-pane,#view-settings .settings-card{min-width:0;box-sizing:border-box}
+#view-settings .settings-form{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:10px 12px!important;margin:0!important}
+#view-settings .settings-form>.form-wide,#view-settings .settings-form>.form-actions{grid-column:1/-1}
+#view-settings .form-field{display:flex!important;flex-direction:column;align-items:stretch;min-width:0;gap:4px!important;margin:0!important;font-size:12px}
+#view-settings .form-field>span,#view-settings .form-field>label{font-size:12px!important;line-height:1.4}
+#view-settings .form-field :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea){width:100%;min-width:0;box-sizing:border-box;font-size:13px!important;padding:6px 9px!important;min-height:34px!important;border-radius:7px!important}
+#view-settings .form-field :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select){height:34px!important}
+#view-settings .form-field textarea{height:auto}
+#view-settings .form-field small,#view-settings .field-hint{font-size:11px!important;line-height:1.45;overflow-wrap:anywhere}
+#view-settings input[type=checkbox],#view-settings input[type=radio]{appearance:auto!important;display:inline-block!important;width:16px!important;height:16px!important;min-width:16px!important;min-height:16px!important;max-width:16px!important;max-height:16px!important;margin:0!important;padding:0!important;flex:0 0 16px!important;accent-color:var(--m-accent)}
+#view-settings .settings-form>.settings-check{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;gap:8px!important;min-height:34px;cursor:pointer}
+#view-settings .settings-form>.settings-check>span{flex:0 1 auto}
+#view-settings .settings-form :is(input,select):disabled{opacity:.65;cursor:not-allowed}
+#view-settings .settings-form>.form-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:2px}
+#view-settings .settings-card-heading{margin-bottom:10px!important}
+#view-settings .settings-pane-heading{margin-bottom:10px!important}
+#view-settings #management-form>.field-hint{align-self:center}
+#view-settings #management-form>label:has(#management-until){max-width:460px}
+@media(min-width:1000px){
+ #view-settings .settings-form{grid-template-columns:repeat(6,minmax(0,1fr))}
+ #view-settings .settings-form>.form-field{grid-column:span 2}
+ #view-settings .settings-form>.form-wide,#view-settings .settings-form>.form-actions{grid-column:1/-1}
+ #view-settings :is(#management-form,#alerts-form)>label:has(:is(#management-offline,#management-duration,#a-offline,#a-duration)){grid-column:span 3}
+ #view-settings #management-form>label:has(#management-node){grid-column:span 3;max-width:420px}
+ #view-settings #management-form>.settings-check{grid-column:span 3;align-self:end}
+ #view-settings #management-form>label:has(#management-until){grid-column:span 3}
+ #view-settings #management-form>.field-hint{grid-column:span 3}
+ #view-settings #telegram-form>label:has(:is(#telegram-token,#telegram-chat)){grid-column:span 3}
+ #view-settings #node-limits-form>label:has(#limit-name){max-width:420px}
+ #view-settings #node-limits-form>.form-field:not(.form-wide){grid-column:span 3}
+ #view-settings .settings-form{max-width:1000px}
+ #view-settings .settings-card>.form-field{max-width:460px}
+}
+@media(max-width:779px){
+ #view-settings .settings-form{gap:8px!important}
+ #view-settings .form-field :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select){height:40px!important;min-height:40px!important;font-size:14px!important}
+ #view-settings .settings-form>.settings-check{min-height:40px}
+}
+@media(max-width:420px){
+ #view-settings #telegram-form,#view-settings #node-limits-form,#view-settings #metadata-form{grid-template-columns:minmax(0,1fr)}
+ #view-settings #management-form>.form-field:has(#management-until){max-width:none}
 }
 `

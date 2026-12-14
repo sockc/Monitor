@@ -18,15 +18,18 @@ type telegramSettingsInput struct {
  Token string `json:"token"`
  ChatID string `json:"chat_id"`
  ClearToken bool `json:"clear_token"`
+ Network *telegramNetworkSettings `json:"network,omitempty"`
 }
 type telegramPublicSettings struct {
  Enabled bool `json:"enabled"`
  Configured bool `json:"configured"`
+ Network telegramNetworkSettings `json:"network"`
  ChatID string `json:"chat_id"`
 }
 type telegramPublicDelivery struct {
  ID int64 `json:"id"`
  Node string `json:"node"`
+ DisplayName string `json:"display_name,omitempty"`
  Kind string `json:"kind"`
  Phase string `json:"phase"`
  State string `json:"state"`
@@ -47,7 +50,23 @@ func saveTelegramSettings(ctx context.Context,db *sql.DB,in telegramSettingsInpu
   c=telegramConfig{}
  }else if c.Token==""{c.Token=old.Token}
  if !validTelegramConfig(c){return errTelegramInvalid}
- if c==old{return nil}
+ if in.Network!=nil&&!validTelegramNetworkSettings(*in.Network){return errTelegramInvalid}
+ if in.ClearToken{in.Network=&telegramNetworkSettings{IPv6Mode:"off"}}
+ networkChanged:=false
+ if in.Network!=nil{
+  var oldNetwork telegramNetworkSettings
+  if e=tx.QueryRowContext(ctx,"SELECT ipv4,ipv6_mode,wan FROM telegram_network_settings WHERE id=1").Scan(&oldNetwork.IPv4,&oldNetwork.IPv6Mode,&oldNetwork.WAN);e!=nil{return e}
+  if oldNetwork!=*in.Network{
+   networkChanged=true
+   if _,e=tx.ExecContext(ctx,"UPDATE telegram_network_settings SET ipv4=?,ipv6_mode=?,wan=? WHERE id=1",in.Network.IPv4,in.Network.IPv6Mode,in.Network.WAN);e!=nil{return e}
+   if _,e=tx.ExecContext(ctx,`UPDATE telegram_deliveries SET state='cancelled',finished=? WHERE phase='lifecycle' AND state='pending' AND ((kind='ipv4_changed' AND ?=0) OR (kind='ipv6_changed' AND ?<>'address') OR (kind='ipv6_prefix_changed' AND ?<>'prefix') OR (kind='wan_reconnected' AND ?=0))`,now.Unix(),in.Network.IPv4,in.Network.IPv6Mode,in.Network.IPv6Mode,in.Network.WAN);e!=nil{return e}
+  }
+ }
+ if c==old{
+  if !networkChanged{return nil}
+  if e=appendManagementAuditTx(ctx,tx,"global","telegram_settings_saved",now);e!=nil{return e}
+  return tx.Commit()
+ }
  if _,e=tx.ExecContext(ctx,"INSERT INTO telegram_settings(id,enabled,token,chat_id,revision) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,token=excluded.token,chat_id=excluded.chat_id,revision=excluded.revision",c.Enabled,c.Token,c.ChatID,rev+1);e!=nil{return e}
  if _,e=tx.ExecContext(ctx,"UPDATE telegram_deliveries SET state='cancelled',finished=? WHERE state='pending' AND revision<>?",now.Unix(),rev+1);e!=nil{return e}
  if e=appendManagementAuditTx(ctx,tx,"global","telegram_settings_saved",now);e!=nil{return e}
@@ -73,8 +92,9 @@ func readTelegramPublic(ctx context.Context,db *sql.DB)(telegramPublicSettings,[
  p:=telegramPublicSettings{Enabled:c.Enabled,Configured:c.Token!="",ChatID:c.ChatID}
  out:=[]telegramPublicDelivery{}
  if e!=nil{return p,out,e}
- rows,e:=db.QueryContext(ctx,"SELECT id,node,kind,phase,state,created,finished,attempts,http_status FROM telegram_deliveries ORDER BY id DESC LIMIT 100");if e!=nil{return p,out,e};defer rows.Close()
- for rows.Next(){var v telegramPublicDelivery;if e=rows.Scan(&v.ID,&v.Node,&v.Kind,&v.Phase,&v.State,&v.Created,&v.Finished,&v.Attempts,&v.HTTPStatus);e!=nil{return p,out,e};out=append(out,v)}
+ if p.Network,e=readTelegramNetworkSettings(ctx,db);e!=nil{return p,out,e}
+ rows,e:=db.QueryContext(ctx,"SELECT d.id,d.node,d.kind,d.phase,d.state,d.created,d.finished,d.attempts,d.http_status,COALESCE(m.display_name,''),COALESCE(l.payload,'') FROM telegram_deliveries d LEFT JOIN node_metadata m ON m.name=d.node LEFT JOIN node_latest l ON l.name=d.node ORDER BY d.id DESC LIMIT 100");if e!=nil{return p,out,e};defer rows.Close()
+ for rows.Next(){var v telegramPublicDelivery;var display,payload string;if e=rows.Scan(&v.ID,&v.Node,&v.Kind,&v.Phase,&v.State,&v.Created,&v.Finished,&v.Attempts,&v.HTTPStatus,&display,&payload);e!=nil{return p,out,e};if v.Node!=""{v.DisplayName=telegramNodeLabel(v.Node,display,payload)};out=append(out,v)}
  return p,out,rows.Err()
 }
 

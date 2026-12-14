@@ -222,6 +222,7 @@ func revokeNode(ctx context.Context,db *sql.DB,name string)error{
  // all its alert records in the same transaction as its authentication tombstone.
  tx,err:=db.BeginTx(ctx,nil);if err!=nil{return err};defer tx.Rollback()
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash",name,"REVOKED");err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM telegram_ip_state WHERE node=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE telegram_deliveries SET state='cancelled',finished=? WHERE node=? AND state='pending'",time.Now().Unix(),name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM alert_events WHERE node=?",name);err!=nil{return err}
  now:=time.Now()
@@ -254,6 +255,7 @@ func removeNode(ctx context.Context,db *sql.DB,name string)error{
  if _,err=tx.ExecContext(ctx,"DELETE FROM node_limits WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM node_alert_policy WHERE name=?",name);err!=nil{return err}
  // A deleted node must never leave active or recovered alarms behind.
+ if _,err=tx.ExecContext(ctx,"DELETE FROM telegram_ip_state WHERE node=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE telegram_deliveries SET state='cancelled',finished=? WHERE node=? AND state='pending'",time.Now().Unix(),name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM alert_events WHERE node=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash",name,"REVOKED");err!=nil{return err}
@@ -272,6 +274,8 @@ func renameNode(ctx context.Context,db *sql.DB,old,new string)error{
  if _,err=tx.ExecContext(ctx,"UPDATE node_storage_policy SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE resource_history SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE heartbeat_minutes SET name=? WHERE name=?",new,old);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"DELETE FROM telegram_ip_state WHERE node=?",old);err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE telegram_deliveries SET state='cancelled',finished=? WHERE node=? AND state='pending'",time.Now().Unix(),old);err!=nil{return err}
  if err=closeBootCycleTx(ctx,tx,old,"identity_renamed");err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE boot_gaps SET name=? WHERE name=?",new,old);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"UPDATE boot_cycles SET name=? WHERE name=?",new,old);err!=nil{return err}
@@ -382,7 +386,9 @@ func ingestWithPolicy(ctx context.Context,db *sql.DB,s Sample,token,legacy strin
  if e!=nil&&e!=sql.ErrNoRows{return true,false,e}
  if e==nil&&latest.Valid&&s.Timestamp.Unix()<=latest.Int64{return true,false,nil}
  if e=recordTrafficIncrementTx(ctx,tx,s);e!=nil{return true,false,e}
+ if e=observeTelegramWANTx(ctx,tx,s);e!=nil{return true,false,e}
  if e=observeBootCycleTx(ctx,tx,s);e!=nil{return true,false,e}
+ if e=observeTelegramIPsTx(ctx,tx,s);e!=nil{return true,false,e}
  // History carries only the counters needed for legacy traffic queries.
  // Full system metadata is held once per node, not repeated in each row.
  compact,e:=json.Marshal(struct{Uptime uint64 `json:"uptime"`;RX uint64 `json:"rx_bytes"`;TX uint64 `json:"tx_bytes"`;WAN string `json:"wan_interface,omitempty"`;WAN6 string `json:"wan6_interface,omitempty"`;WANUptime *uint64 `json:"wan_uptime,omitempty"`}{s.Uptime,s.RxBytes,s.TxBytes,s.WANInterface,s.WAN6Interface,s.WANUptime});if e!=nil{return true,false,e}

@@ -29,7 +29,7 @@ ARCH="$(detect_arch)"
 [ -f /lib/functions/procd.sh ] || { echo "procd is required"; exit 1; }
 case "$SERVER" in https://*) ;; *) echo "HTTPS server URL required"; exit 1;; esac
 [ -n "$NAME" ] || exit 1
-RELEASE="v0.9.27"
+RELEASE="v0.9.28"
 BASE="https://github.com/sockc/Monitor/releases/download/$RELEASE"
 BINARY="monitor-openwrt-linux-$ARCH"
 TMP="$(mktemp -d /tmp/monitor-install.XXXXXX)"

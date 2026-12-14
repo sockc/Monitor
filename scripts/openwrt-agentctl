@@ -15,7 +15,7 @@ ACTION="${1:-}"
 APP=/usr/bin/monitor-openwrt-agent
 INIT=/etc/init.d/monitor-agent
 CFG=/etc/monitor-agent.json
-VERSION="${MONITOR_VERSION:-v0.9.27}"
+VERSION="${MONITOR_VERSION:-v0.9.28}"
 case "$ACTION" in
  status)
   printf 'Architecture: '; detect_arch || true
