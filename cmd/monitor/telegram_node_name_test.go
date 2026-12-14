@@ -26,6 +26,9 @@ func TestTelegramNodeDisplayName(t *testing.T){
   var body struct{Text string `json:"text"`}
   if e:=json.NewDecoder(r.Body).Decode(&body);e!=nil{t.Fatal(e)}
   if !strings.Contains(body.Text,"节点: 甲骨文 ARM")||strings.Contains(body.Text,node){t.Fatal(body.Text)}
+  expectedTitle,expectedEvent:="Monitor | 告警","事件: 节点离线"
+  if sent==1{expectedTitle,expectedEvent="Monitor | 恢复通知","事件: 节点恢复在线"}
+  if !strings.Contains(body.Text,expectedTitle)||!strings.Contains(body.Text,expectedEvent)||strings.Contains(body.Text,"offline")||strings.Contains(body.Text,"firing")||strings.Contains(body.Text,"resolved"){t.Fatal(body.Text)}
   sent++;return &http.Response{StatusCode:200,Body:io.NopCloser(strings.NewReader(`{"ok":true}`)),Header:make(http.Header)},nil
  })}
  if _,e=processTelegramDelivery(ctx,db,client,now);e!=nil||sent!=1{t.Fatal(sent,e)}
