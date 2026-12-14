@@ -54,10 +54,27 @@ func purgeRevokedAlerts(ctx context.Context,db *sql.DB)(int64,error){
 // node's alert after removal. The conditional insert and the deletion
 // transaction are serialized by SQLite's write lock.
 func insertActiveAlert(db *sql.DB,node,kind string,now int64)(bool,error){
- result,err:=db.Exec("INSERT INTO alert_events(node,kind,start) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM agent_tokens WHERE name=? AND hash='REVOKED') ON CONFLICT DO NOTHING",node,kind,now,node)
+ ctx:=context.Background()
+ tx,err:=db.BeginTx(ctx,nil);if err!=nil{return false,err};defer tx.Rollback()
+ result,err:=tx.ExecContext(ctx,"INSERT INTO alert_events(node,kind,start) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM agent_tokens WHERE name=? AND hash='REVOKED') ON CONFLICT DO NOTHING",node,kind,now,node)
  if err!=nil{return false,err}
- n,err:=result.RowsAffected()
- return n==1,err
+ n,err:=result.RowsAffected();if err!=nil||n!=1{return false,err}
+ id,err:=result.LastInsertId();if err!=nil{return false,err}
+ if err=enqueueTelegramTx(ctx,tx,id,node,kind,"firing",now);err!=nil{return false,err}
+ if err=tx.Commit();err!=nil{return false,err}
+ return true,nil
+}
+
+func resolveActiveAlert(db *sql.DB,node,kind string,now int64)(bool,error){
+ ctx:=context.Background()
+ tx,e:=db.BeginTx(ctx,nil);if e!=nil{return false,e};defer tx.Rollback()
+ var id int64
+ e=tx.QueryRowContext(ctx,"SELECT id FROM alert_events WHERE node=? AND kind=? AND end=0",node,kind).Scan(&id)
+ if errors.Is(e,sql.ErrNoRows){return false,nil};if e!=nil{return false,e}
+ if _,e=tx.ExecContext(ctx,"UPDATE alert_events SET end=? WHERE id=? AND end=0",now,id);e!=nil{return false,e}
+ if e=enqueueTelegramTx(ctx,tx,id,node,kind,"resolved",now);e!=nil{return false,e}
+ if e=tx.Commit();e!=nil{return false,e}
+ return true,nil
 }
 
 func defaultAlertSettings()AlertSettings{return AlertSettings{OfflineSeconds:60,CPUThreshold:90,MemoryThreshold:90,DiskThreshold:90,DurationSeconds:300}}
@@ -185,7 +202,7 @@ func startAlertLoop(ctx context.Context,s *Store){
     } else {
      st.since=time.Time{}
      if st.active{
-      if result,e:=s.db.Exec("UPDATE alert_events SET end=? WHERE node=? AND kind=? AND end=0",now.Unix(),n.Name,t.kind);e==nil{if changed,_:=result.RowsAffected();changed>0{go deliverWebhook(ctx,cfg.Webhook,n.Name,t.kind,"resolved")};st.active=false}
+      if changed,e:=resolveActiveAlert(s.db,n.Name,t.kind,now.Unix());e==nil{if changed{go deliverWebhook(ctx,cfg.Webhook,n.Name,t.kind,"resolved")};st.active=false}
      }
     }
     states[id]=st

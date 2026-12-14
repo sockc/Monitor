@@ -410,10 +410,11 @@ func main(){
  if e=observeServerRuntime(runtimeCtx,db,time.Now(),"start");e!=nil{log.Printf("server observation start: %v",e)}
  runtimeCancel()
  var background sync.WaitGroup
- background.Add(5)
+ background.Add(6)
  go func(){defer background.Done();runServerObservation(ctx,db)}()
  go func(){defer background.Done();t:=time.NewTicker(15*time.Second);defer t.Stop();for{select{case <-ctx.Done():return;case now:=<-t.C:s.Lock();fc,cancel:=context.WithTimeout(ctx,5*time.Second);if e:=s.resources.flush(fc,s.db,now,false);e!=nil&&ctx.Err()==nil{log.Printf("resource history flush: %v",e)};cancel();s.Unlock()}}}()
  go func(){defer background.Done();startAlertLoop(ctx,s)}()
+ go func(){defer background.Done();runTelegramQueue(ctx,s.db)}()
  // Full snapshots are only a compatibility fallback; normal current state is memory-first.
  go func(){defer background.Done();t:=time.NewTicker(5*time.Minute);defer t.Stop();for {
   select {case <-ctx.Done():return;case <-t.C:if e:=s.save();e!=nil{log.Printf("save: %v",e)}}
