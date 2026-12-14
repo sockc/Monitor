@@ -11,7 +11,8 @@ func TestLookup(t *testing.T){
  {"6","::ffff:1.1.1.1","",200},{"4","1.1.1.1","",403},{"4",strings.Repeat("x",129),"",200},
  }{
  c:=&http.Client{Transport:transport(func(r *http.Request)(*http.Response,error){
- if r.URL.String()!="https://api"+x.family+".ipify.org"||r.Header.Get("Authorization")!=""{t.Fatal("unexpected request")}
+ wantURL:="https://api.ipify.org";if x.family=="6"{wantURL="https://api6.ipify.org"}
+ if r.URL.String()!=wantURL||r.Header.Get("Authorization")!=""{t.Fatal("unexpected request")}
  return &http.Response{StatusCode:x.status,Body:io.NopCloser(strings.NewReader(x.body)),Header:make(http.Header)},nil
  })}
  if got:=lookup(context.Background(),c,x.family,"test");got!=x.want{t.Fatalf("%q: got %q want %q",x.body,got,x.want)}

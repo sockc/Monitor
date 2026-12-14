@@ -137,7 +137,7 @@ func lookupIPFamily(c *http.Client,family string)(string,error){return lookupIPF
 func lookupIPFamilyContext(parent context.Context,c *http.Client,family string)(string,error){
  if family!="4"&&family!="6"{return "",fmt.Errorf("unknown IP family")}
  ctx,cancel:=context.WithTimeout(parent,4*time.Second);defer cancel()
- url:="https://api"+family+".ipify.org"
+ url:="https://api.ipify.org";if family=="6"{url="https://api6.ipify.org"}
  req,err:=http.NewRequestWithContext(ctx,http.MethodGet,url,nil);if err!=nil{return "",err}
  req.Header.Set("User-Agent","Monitor-Agent/"+monitorVersion)
  resp,err:=c.Do(req);if err!=nil{return "",err};defer resp.Body.Close()

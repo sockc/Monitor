@@ -4,7 +4,6 @@ package publicip
 
 import (
  "context"
- "fmt"
  "io"
  "net"
  "net/http"
@@ -41,7 +40,7 @@ func client(family string)*http.Client{
 }
 func lookup(ctx context.Context,c *http.Client,family,version string)string{
  if family!="4"&&family!="6"{return ""}
- url:=fmt.Sprintf("https://api%s.ipify.org",family)
+ url:="https://api.ipify.org";if family=="6"{url="https://api6.ipify.org"}
  req,e:=http.NewRequestWithContext(ctx,http.MethodGet,url,nil);if e!=nil{return ""}
  req.Header.Set("User-Agent","Monitor-Agent/"+version)
  resp,e:=c.Do(req);if e!=nil{return ""};defer resp.Body.Close()

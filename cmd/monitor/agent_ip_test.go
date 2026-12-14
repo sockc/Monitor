@@ -16,7 +16,8 @@ func TestOutboundIPFamilies(t *testing.T){
  for _,tc:=range cases{
   t.Run(tc.family,func(t *testing.T){
    client:=&http.Client{Transport:mockTransport(func(req *http.Request)(*http.Response,error){
-    if req.URL.Scheme!="https"||req.URL.Host!="api"+tc.family+".ipify.org"{t.Fatalf("unexpected URL: %s",req.URL)}
+    host:="api.ipify.org";if tc.family=="6"{host="api6.ipify.org"}
+    if req.URL.Scheme!="https"||req.URL.Host!=host{t.Fatalf("unexpected URL: %s",req.URL)}
     return &http.Response{StatusCode:200,Body:io.NopCloser(strings.NewReader(tc.body)),Header:make(http.Header)},nil
    })}
    got,err:=lookupIPFamily(client,tc.family)
