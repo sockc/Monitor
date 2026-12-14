@@ -128,7 +128,7 @@ function toggleAddMenu(button){
  $('install-command').hidden=!pendingInstall;$('finish-manual-copy').hidden=!pendingInstall;
 }
 function addFeedback(message){clearTimeout(addStatusTimer);const status=$('create-status');document.body.append(status);status.textContent=message;status.hidden=false;addStatusTimer=setTimeout(()=>{status.hidden=true},3500)}
-for(const id of ['add-node','show-add-node'])$(id).addEventListener('click',()=>toggleAddMenu($(id)));
+$('show-add-node').addEventListener('click',()=>toggleAddMenu($('show-add-node')));
 document.addEventListener('click',e=>{if(!e.target.closest('.add-node-anchor')&&!e.target.closest('#add-menu'))closeAddMenu()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('add-menu').hidden){closeAddMenu();if(addAnchor&&addAnchor.offsetParent)addAnchor.focus()}});
  switchSettingsTab('nodes');

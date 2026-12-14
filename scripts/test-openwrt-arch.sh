@@ -19,3 +19,27 @@ for script in scripts/install-openwrt.sh scripts/openwrt-agentctl; do
  done
 done
 echo "OpenWrt architecture detection passed"
+
+# Resolve the stable tag without touching a real router or network.
+# shellcheck disable=SC1090
+sed -n '/^# BEGIN RELEASE RESOLUTION$/,/^# END RELEASE RESOLUTION$/p' scripts/openwrt-agentctl > "$TMP/resolve.sh"
+. "$TMP/resolve.sh"
+download(){ [ "$1" = "https://api.github.com/repos/sockc/Monitor/releases/latest" ]; }
+cat > "$TMP/jsonfilter" <<'EOF'
+#!/bin/sh
+case "$4" in
+ '@.tag_name') printf '%s\n' "${FAKE_TAG:-v0.9.30}";;
+ '@.draft') echo "${FAKE_DRAFT:-false}";;
+ '@.prerelease') echo "${FAKE_PRE:-false}";;
+ *) exit 1;;
+esac
+EOF
+chmod +x "$TMP/jsonfilter"
+unset MONITOR_VERSION
+[ "$(resolve_release)" = v0.9.30 ]
+[ "$(MONITOR_VERSION=v0.9.28 resolve_release)" = v0.9.28 ]
+if MONITOR_VERSION='../bad' resolve_release;then exit 1;fi
+if FAKE_PRE=true resolve_release;then exit 1;fi
+if FAKE_DRAFT=true resolve_release;then exit 1;fi
+if FAKE_TAG=v0.9.30-rc1 resolve_release;then exit 1;fi
+echo "OpenWrt stable release resolution passed"
