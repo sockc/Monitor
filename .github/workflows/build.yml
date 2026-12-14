@@ -79,7 +79,7 @@ jobs:
         run: |
           sh -n scripts/install-openwrt.sh
           sh -n scripts/openwrt-agentctl
-          go test ./cmd/monitor-openwrt-agent
+          go test ./cmd/monitor-openwrt-agent ./internal/publicip
           sh scripts/test-openwrt-arch.sh
       - name: Build standalone OpenWrt ARM64, AMD64 and ARMv7 Agents
         env:
