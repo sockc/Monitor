@@ -2,11 +2,11 @@
 # Run from an elevated Windows PowerShell 5.1+ or PowerShell 7 session.
 [CmdletBinding()]
 param(
- [ValidateSet('Install','Upgrade','Status','Uninstall')][string]$Action='Install',
+ [ValidateSet('Install','Upgrade','Status','Uninstall','Manage','Restart','Logs','UpdateManager')][string]$Action='Install',
  [string]$Server='',
  [string]$NodeName='',
  [string]$Token='',
- [string]$Version='v0.9.29'
+ [string]$Version=''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -68,20 +68,50 @@ function Write-PrivateConfig {
   throw
  }
 }
-function Download-Release([string]$targetDir) {
- $fileName='monitor-windows-amd64.exe'
+function Resolve-ReleaseVersion([string]$requested) {
+ if (-not $requested) {
+  $release=Invoke-RestMethod -TimeoutSec 30 -Uri 'https://api.github.com/repos/sockc/Monitor/releases/latest' -Headers @{'User-Agent'='Monitor-Windows'}
+  if ($release.draft -ne $false -or $release.prerelease -ne $false) {throw '未取得有效正式版本。'}
+  $requested=[string]$release.tag_name
+ }
+ if ($requested -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {throw '版本号无效。'}
+ return $requested
+}
+function Download-VerifiedAsset([string]$targetDir,[string]$name) {
  $base="https://github.com/sockc/Monitor/releases/download/$Version"
- $binary=Join-Path $targetDir $fileName
+ $dest=Join-Path $targetDir $name
  $checksums=Join-Path $targetDir 'SHA256SUMS'
- Write-Host "正在下载 Monitor $Version（Windows x64）..."
- Invoke-WebRequest -UseBasicParsing -TimeoutSec 40 -Uri "$base/$fileName" -OutFile $binary
- Invoke-WebRequest -UseBasicParsing -TimeoutSec 40 -Uri "$base/SHA256SUMS" -OutFile $checksums
+ if (-not (Test-Path -LiteralPath $checksums)) {Invoke-WebRequest -UseBasicParsing -TimeoutSec 40 -Uri "$base/SHA256SUMS" -OutFile $checksums}
  $manifest=[IO.File]::ReadAllText($checksums)
- $expected=[regex]::Match($manifest,'(?im)^([0-9a-f]{64})\s+\*?monitor-windows-amd64\.exe\s*$')
- if (-not $expected.Success) {throw 'SHA256SUMS 未包含 Windows 安装包校验值。'}
- $actual=(Get-FileHash -Algorithm SHA256 -Path $binary).Hash
- if ($actual -ine $expected.Groups[1].Value) {throw 'Windows 程序 SHA256 校验失败，安装已停止。'}
- Write-Host 'SHA256 校验通过。'
+ $pattern='(?im)^([0-9a-f]{64})\s+\*?'+[regex]::Escape($name)+'\s*$'
+ $expected=[regex]::Matches($manifest,$pattern)
+ if ($expected.Count -ne 1) {throw "缺少唯一校验值：$name"}
+ Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri "$base/$name" -OutFile $dest
+ if ((Get-FileHash -Algorithm SHA256 -LiteralPath $dest).Hash -ine $expected[0].Groups[1].Value) {throw "SHA256 校验失败：$name"}
+ return $dest
+}
+function Install-Manager([string]$targetDir) {
+ $installer=Download-VerifiedAsset $targetDir 'install-windows.ps1'
+ $launcher=Download-VerifiedAsset $targetDir 'monitorctl.cmd'
+ $tokens=$null;$errors=$null
+ [void][System.Management.Automation.Language.Parser]::ParseFile($installer,[ref]$tokens,[ref]$errors)
+ if ($errors.Count -gt 0) {throw '管理器脚本语法校验失败。'}
+ New-Item -ItemType Directory -Path $programDir -Force | Out-Null
+ Copy-Item -LiteralPath $installer -Destination (Join-Path $programDir 'install-windows.ps1') -Force
+ Copy-Item -LiteralPath $launcher -Destination (Join-Path $programDir 'monitorctl.cmd') -Force
+ $machinePath=[Environment]::GetEnvironmentVariable('Path','Machine')
+ if (@($machinePath -split ';' | ForEach-Object {$_.TrimEnd('\')}) -notcontains $programDir.TrimEnd('\')) {
+  [Environment]::SetEnvironmentVariable('Path',($machinePath.TrimEnd(';')+';'+$programDir),'Machine')
+ }
+ if (@($env:Path -split ';') -notcontains $programDir) {$env:Path+=';'+$programDir}
+ Write-Host '管理工具已更新。重新打开终端后可使用 monitorctl upgrade。'
+}
+function Download-Release([string]$targetDir) {
+ Write-Host "正在下载 Monitor $Version（Windows x64）..."
+ $binary=Download-VerifiedAsset $targetDir 'monitor-windows-amd64.exe'
+ $actualVersion=(& $binary -version | Out-String).Trim()
+ if ($LASTEXITCODE -ne 0 -or $actualVersion -cne $Version) {throw '安装包版本与目标 Release 不一致。'}
+ Write-Host 'SHA256 与版本校验通过。'
  return $binary
 }
 function Set-ServiceRecovery {
@@ -95,14 +125,45 @@ function Show-Service {
  $s=Existing-Service
  if ($null -eq $s) {Write-Host 'MonitorAgent 未安装。';return}
  Write-Host ("MonitorAgent 服务状态：" + $s.Status)
+ if (Test-Path -LiteralPath $program -PathType Leaf) {Write-Host ("当前版本：" + (& $program -version))}
  Write-Host "程序：$program"
  Write-Host "配置：$config"
 }
 Require-Admin
 if ([Environment]::Is64BitOperatingSystem -ne $true -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
- throw 'V0.9.16 仅发布 Windows x64 (AMD64) 安装包。'
+ throw '仅支持 Windows x64 (AMD64) 安装包。'
+}
+if ($Action -eq 'Manage') {
+ while ($true) {
+  Clear-Host
+  Write-Host '════ Monitor 管理中心 ════'
+  Show-Service
+  Write-Host '1. 升级 Agent   2. 查看状态'
+  Write-Host '3. 重启服务     4. 查看日志'
+  Write-Host '5. 更新管理器   6. 卸载服务'
+  Write-Host '0. 退出'
+  $choice=Read-Host '请选择'
+  $selected=switch ($choice) {'1'{'Upgrade'} '2'{'Status'} '3'{'Restart'} '4'{'Logs'} '5'{'UpdateManager'} '6'{'Uninstall'} '0'{return} default{''}}
+  if ($selected) {
+   if ($selected -eq 'Uninstall' -and (Read-Host '确认卸载服务？输入 YES') -ne 'YES') {continue}
+   & (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Action $selected
+   [void](Read-Host '按 Enter 返回')
+  }
+ }
 }
 if ($Action -eq 'Status') {Show-Service;exit 0}
+if ($Action -eq 'Restart') {Restart-Service -Name $service;Show-Service;exit 0}
+if ($Action -eq 'Logs') {
+ Get-ChildItem -LiteralPath $dataDir -Filter '*.log' -File | ForEach-Object {Write-Host $_.Name;Get-Content -LiteralPath $_.FullName -Tail 50}
+ exit 0
+}
+if ($Action -eq 'UpdateManager') {
+ $Version=Resolve-ReleaseVersion $Version
+ $managerTmp=Join-Path $env:TEMP ('monitor-manager-'+[Guid]::NewGuid().ToString('N'))
+ New-Item -ItemType Directory -Path $managerTmp | Out-Null
+ try {Install-Manager $managerTmp} finally {Remove-Item -LiteralPath $managerTmp -Recurse -Force -ErrorAction SilentlyContinue}
+ exit 0
+}
 if ($Action -eq 'Uninstall') {
  $old=Existing-Service
  if ($null -eq $old) {Write-Host 'MonitorAgent 尚未安装。';exit 0}
@@ -112,6 +173,7 @@ if ($Action -eq 'Uninstall') {
  Write-Host '服务已卸载。程序与 Agent 凭据保留，可用于后续恢复；需彻底删除请手动清理 ProgramData\Monitor。'
  exit 0
 }
+$Version=Resolve-ReleaseVersion $Version
 $old=Existing-Service
 if ($Action -eq 'Install' -and $null -ne $old) {throw '已安装 MonitorAgent；请使用 -Action Upgrade，避免覆盖原节点身份。'}
 if ($Action -eq 'Upgrade' -and $null -eq $old) {throw 'MonitorAgent 尚未安装，无法升级。'}
@@ -131,8 +193,12 @@ try {
  New-Item -ItemType Directory -Path $programDir -Force | Out-Null
  if ($Action -eq 'Upgrade') {
   if (-not (Test-Path -LiteralPath $program -PathType Leaf)) {throw '找不到原 Agent 程序，已停止升级。'}
-  if ($old.Status -ne 'Stopped') {Stop-Service -Name $service -Force -ErrorAction Stop;$stoppedForUpgrade=$true}
+  if ((Get-FileHash -Algorithm SHA256 -LiteralPath $program).Hash -eq (Get-FileHash -Algorithm SHA256 -LiteralPath $binary).Hash) {
+   if ([version]($Version.Substring(1)) -ge [version]'0.9.30') {Install-Manager $tmp}
+   Write-Host "已安装 $Version，无需重启服务。";return
+  }
   Copy-Item -LiteralPath $program -Destination $backup -Force
+  if ($old.Status -ne 'Stopped') {Stop-Service -Name $service -Force -ErrorAction Stop;$stoppedForUpgrade=$true}
  }
  $replaced=$true
  Copy-Item $binary $program -Force
@@ -145,6 +211,9 @@ try {
  Set-ServiceRecovery
  Start-Service -Name $service -ErrorAction Stop
  (Get-Service -Name $service).WaitForStatus('Running',[TimeSpan]::FromSeconds(15))
+ if ([version]($Version.Substring(1)) -ge [version]'0.9.30') {
+  try {Install-Manager $tmp} catch {Write-Warning "Agent 已升级，但管理器更新失败：$($_.Exception.Message)"}
+ }
  Write-Host "Monitor Windows Agent 已安装／升级：$Version"
  Show-Service
 } catch {

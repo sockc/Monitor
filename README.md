@@ -17,7 +17,7 @@
 在 Linux 主机执行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sockc/Monitor/main/scripts/monitorctl -o /tmp/monitorctl &&
+curl -fsSL https://github.com/sockc/Monitor/releases/latest/download/monitorctl-linux -o /tmp/monitorctl &&
 sudo install -m 0755 /tmp/monitorctl /usr/local/bin/monitorctl &&
 sudo monitorctl install server
 ```
@@ -29,7 +29,7 @@ sudo monitorctl install server
 先在面板「设置 → 节点管理 → 添加节点」创建 Linux 节点，再在目标主机执行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sockc/Monitor/main/scripts/monitorctl -o /tmp/monitorctl &&
+curl -fsSL https://github.com/sockc/Monitor/releases/latest/download/monitorctl-linux -o /tmp/monitorctl &&
 sudo install -m 0755 /tmp/monitorctl /usr/local/bin/monitorctl &&
 sudo monitorctl install agent
 ```
@@ -42,7 +42,7 @@ sudo monitorctl install agent
 
 ```powershell
 $p = Join-Path $env:TEMP 'monitor-install-windows.ps1'
-Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/sockc/Monitor/main/scripts/install-windows.ps1' -OutFile $p
+Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/sockc/Monitor/releases/latest/download/install-windows.ps1' -OutFile $p
 & $p -Action Install -Server 'https://monitor.example.com' -NodeName 'your-node-id'
 ```
 
@@ -65,11 +65,11 @@ sh /tmp/install-openwrt.sh https://monitor.example.com your-node-id
 
 | 操作 | Linux | Windows（管理员 PowerShell） | OpenWrt |
 | --- | --- | --- | --- |
-| 状态 | `sudo monitorctl status` | `& $p -Action Status` | `monitor-agentctl status` |
-| 升级 Agent | `sudo monitorctl upgrade agent` | `& $p -Action Upgrade` | `monitor-agentctl upgrade` |
-| 卸载 Agent | `sudo monitorctl uninstall agent` | `& $p -Action Uninstall` | `monitor-agentctl uninstall` |
+| 状态 | `sudo monitorctl status` | `monitorctl status` | `monitor-agentctl status` |
+| 升级 Agent | `sudo monitorctl upgrade agent` | `monitorctl upgrade` | `monitor-agentctl upgrade` |
+| 卸载 Agent | `sudo monitorctl uninstall agent` | `monitorctl uninstall` | `monitor-agentctl uninstall` |
 
-Linux 先执行 `sudo monitorctl self-update` 更新管理器，再执行 `sudo monitorctl upgrade server` 或升级 Agent。Windows 升级前重新下载上述脚本。OpenWrt 如仍使用旧版管理器，请先按 [OpenWrt 文档](docs/openwrt-agent.md) 更新管理器。
+从 V0.9.30 起，以上命令默认查找最新正式 Release，管理工具随成功升级更新；Linux Server 使用 `sudo monitorctl upgrade server`。旧版用户仅需按 [一次性管理器迁移说明](docs/upgrade-manager.md) 完成迁移，无需重新添加节点。版本可显式指定；旧版不具备新管理器时保留现有管理器。
 
 升级前核对 [正式 Release](https://github.com/sockc/Monitor/releases)，不要安装未发布的候选版本。升级保留节点身份及凭据；卸载默认保留配置。Linux Server 可使用 `sudo monitorctl backup` 备份数据。
 

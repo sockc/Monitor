@@ -10,7 +10,7 @@ import (
 // interactive controls against accidental removal during UI-only releases.
 func TestDashboardUIControls(t *testing.T) {
  ids := []string{
-  "nodes", "add-node", "overview-hint", "node-visible-count", "node-search", "nav-search-toggle", "nav-search-panel", "metadata-sort", "detail-back", "detail-title", "detail-subtitle",
+  "nodes", "show-add-node", "overview-hint", "node-visible-count", "node-search", "nav-search-toggle", "nav-search-panel", "metadata-sort", "detail-back", "detail-title", "detail-subtitle",
   "detail-status", "detail-metrics", "detail-hours", "detail-chart",
   "detail-chart-status", "detail-traffic", "detail-info",
   "detail-network-info", "detail-performance", "detail-network", "detail-system",

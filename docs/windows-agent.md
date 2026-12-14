@@ -1,4 +1,4 @@
-# Windows Agent (V0.9.27)
+# Windows Agent
 
 Windows x64 Agent reports to the **existing Linux Monitor Server**. Windows Server mode is not a supported deployment.
 
@@ -19,12 +19,13 @@ The generated command includes the new node's token. **Never share screenshots o
 
 ## Upgrade / status / uninstall
 
-Retrieve the official PowerShell script from `https://raw.githubusercontent.com/sockc/Monitor/main/scripts/install-windows.ps1` and save it as `install-windows.ps1`. In elevated PowerShell:
+From V0.9.30, use the installed manager in elevated PowerShell. Existing installations must complete the [one-time migration](upgrade-manager.md) first.
 
 ```powershell
-.\install-windows.ps1 -Action Upgrade
-.\install-windows.ps1 -Action Status
-.\install-windows.ps1 -Action Uninstall
+monitorctl upgrade
+monitorctl status
+monitorctl uninstall
+monitorctl
 ```
 
 Upgrades preserve the existing credentials, identity, and historical data. Uninstall stops/removes the service but retains installed files and credentials by default. Deleting a node in the Monitor Web UI is separate and **can delete monitoring history**.

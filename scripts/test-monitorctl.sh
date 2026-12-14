@@ -32,7 +32,7 @@ grep -Fq 'if ! systemctl restart "monitor-$MODE.service"; then HEALTH_OK=false; 
 grep -Fq 'previous binary restored but service restart failed' scripts/upgrade.sh
 grep -Fq 'RESTART_AGENT=true' scripts/upgrade.sh
 grep -Fq 'ROLLBACK_OK=false' scripts/upgrade.sh
-grep -Fq 'VERSION="${MONITOR_VERSION:-v0.9.29}"' scripts/openwrt-agentctl
+grep -Fq 'VERSION="$(resolve_release)"' scripts/openwrt-agentctl
 grep -Fq 'START_OK=false' scripts/openwrt-agentctl
 echo "monitorctl command and installation smoke checks passed"
 
@@ -77,3 +77,18 @@ MOCK_STATE=custom-state provision_agent_state "$TMP_TEST/existing/90-monitor-sta
 if FAIL_RELOAD=1 provision_agent_state "$TMP_TEST/fail/90-monitor-stability.conf" "$TMP_TEST/absent";then echo "reload failure accepted";exit 1;fi
 [[ ! -e "$TMP_TEST/fail/90-monitor-stability.conf" && "$STATE_DROPIN_CREATED" == false ]]
 echo "monitorctl status and Agent state migration checks passed"
+
+# Isolated stable resolution tests, no network or system changes.
+source <(sed -n '/^# BEGIN RELEASE RESOLUTION$/,/^# END RELEASE RESOLUTION$/p' scripts/monitorctl)
+REPO=https://github.com/sockc/Monitor
+REQUESTED_VERSION=
+curl(){ printf '%s' "${MOCK_RELEASE_URL:-https://github.com/sockc/Monitor/releases/tag/v0.9.30}"; }
+[[ "$(resolve_version)" == v0.9.30 ]]
+[[ "$(REQUESTED_VERSION=v0.9.28 resolve_version)" == v0.9.28 ]]
+if REQUESTED_VERSION=../invalid resolve_version;then exit 1;fi
+if MOCK_RELEASE_URL=https://github.com/sockc/Monitor/releases/tag/v0.9.30-rc1 resolve_version;then exit 1;fi
+if MOCK_RELEASE_URL=https://example.com/releases/tag/v0.9.30 resolve_version;then exit 1;fi
+echo "Linux stable release resolution passed"
+
+grep -Fq 'MANAGER_HASH=' scripts/install-release.sh
+grep -Fq 'mv -f "$MANAGER_STAGE" /usr/local/bin/monitorctl' scripts/install-release.sh

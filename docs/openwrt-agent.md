@@ -48,10 +48,10 @@ logread -e monitor
 
 V0.9.27 仍需在不同 OpenWrt 固件、PPPoE 和代理环境下实机验证。若路由器使用自定义网络接口、内存紧张或 `pidof` 行为有差异，请先使用 `status` 和 `logread` 验证服务是否正常。
 
-旧版管理工具固定引用原发布版本。迁移至新版本时，先从正式 Release 获取与 SHA256SUMS 一致的新管理工具，再执行 upgrade。保留原配置和节点身份。
+从 V0.9.30 起，monitor-agentctl upgrade 自动查询最新正式版并更新管理器。旧版用户先完成[一次性管理器迁移](upgrade-manager.md)。保留原配置和节点身份。
 ## V0.9.27 可选路由器指标
 
 `wan_device` 可手工指定出口物理/逻辑网卡名，留空使用 netifd 自动识别；`lan_device` 默认 `br-lan`。编辑 owner-only JSON 后重启 Agent。连接跟踪统计为内核 nf_conntrack 当前条数和上限；WAN 时长仅在 netifd 提供时显示。LAN 数量为已解析 IPv4 ARP 邻居（按 MAC 去重），并非精确在线设备数量。无法采集的值不显示。
-## 公网地址检测（V0.9.29 候选）
+## 公网地址检测（V0.9.29 起）
 
 独立 OpenWrt Agent 在后台每两分钟分别通过 IPv4 和 IPv6 HTTPS 请求检测出站公网地址，不阻塞监控上报。失败显示未知，不使用 Server 反向代理地址，也不将私网地址标为公网。透明代理可能影响检测结果；出站公网 IP 不等同于路由器 WAN 接口地址或可入站访问性。设置环境变量 `MONITOR_IP_DETECTION_ENABLED=0` 可关闭检测。现阶段不新增地理位置查询。实际固件及低内存设备仍需实测。

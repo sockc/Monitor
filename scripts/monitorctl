@@ -4,8 +4,9 @@
 set -euo pipefail
 
 SELF="/usr/local/bin/monitorctl"
-RAW="https://raw.githubusercontent.com/sockc/Monitor/main/scripts"
-VERSION="${MONITOR_VERSION:-v0.9.29}"
+REPO="https://github.com/sockc/Monitor"
+VERSION="${MONITOR_VERSION:-v0.9.30}"
+REQUESTED_VERSION="${MONITOR_VERSION:-}"
 
 note(){ printf '%s\n' "$*"; }
 fail(){ printf '错误：%s\n' "$*" >&2;exit 1; }
@@ -13,28 +14,68 @@ need_root(){ [[ "${EUID}" -eq 0 ]] || fail "请使用 sudo 运行：sudo monitor
 available(){ command -v "$1" >/dev/null 2>&1 || fail "未找到依赖命令：$1"; }
 installed(){ systemctl cat "monitor-$1.service" >/dev/null 2>&1; }
 
-fetch_script(){
- local name="$1" dir="$2"
- available curl
- curl --proto '=https' --tlsv1.2 -fLsS --retry 3 --connect-timeout 15 \
-  "$RAW/$name" -o "$dir/$name" || fail "下载 $name 失败，请检查网络连接"
- bash -n "$dir/$name" || fail "$name 语法检查未通过，已停止"
-}
-
-with_scripts(){
- local script="$1";shift
- local tmp
- tmp="$(mktemp -d)"
- # Do not use a global EXIT trap: interactive sessions can run many commands.
- if ! fetch_script "$script" "$tmp";then rm -rf "$tmp";return 1;fi
- if [[ "$script" == upgrade.sh ]];then
-  if ! fetch_script backup.sh "$tmp";then rm -rf "$tmp";return 1;fi
+# BEGIN RELEASE RESOLUTION
+valid_release(){ [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+resolve_version(){
+ local target
+ if [[ -n "$REQUESTED_VERSION" ]];then
+  valid_release "$REQUESTED_VERSION" || { echo "Invalid release version" >&2;return 1; }
+  printf '%s\n' "$REQUESTED_VERSION";return
  fi
- local rc=0
- bash "$tmp/$script" "$@" || rc=$?
- rm -rf "$tmp"
- return "$rc"
+ target="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fLsS --retry 2 --connect-timeout 10 --max-time 40 -o /dev/null -w '%{url_effective}' "$REPO/releases/latest")" || return 1
+ [[ "$target" == "$REPO/releases/tag/"* ]] || { echo "Invalid latest release URL" >&2;return 1; }
+ target="${target##*/}"
+ valid_release "$target" || { echo "Invalid stable release" >&2;return 1; }
+ printf '%s\n' "$target"
 }
+# END RELEASE RESOLUTION
+select_release(){ available curl; VERSION="$(resolve_version)" || fail "无法获取正式版本；未修改服务"; note "目标版本：$VERSION"; }
+verified_release_assets(){
+ local first
+ first="$(printf '%s\n' v0.9.30 "$VERSION" | sort -V | head -1)"
+ [[ "$first" == v0.9.30 ]]
+}
+fetch_script(){
+ local name="$1" dir="$2" asset="$1" base="$REPO/releases/download/$VERSION" sum
+ available curl
+ valid_release "$VERSION" || fail "版本无效"
+ if verified_release_assets;then
+  [[ "$name" != monitorctl ]] || asset=monitorctl-linux
+  if [[ ! -f "$dir/SHA256SUMS" ]];then
+   curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fLsS --retry 2 --connect-timeout 15 --max-time 90 "$base/SHA256SUMS" -o "$dir/SHA256SUMS" || return 1
+  fi
+  sum="$(awk -v name="$asset" '$2==name || $2=="*"name {print $1}' "$dir/SHA256SUMS")"
+  [[ "$sum" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "Missing or duplicate checksum: $asset" >&2;return 1; }
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fLsS --retry 2 --connect-timeout 15 --max-time 90 "$base/$asset" -o "$dir/$name" || return 1
+  (cd "$dir";printf '%s  %s\n' "$sum" "$name" | sha256sum -c -) || return 1
+ else
+  # Old releases lack script assets. Use only their matching tagged source.
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fLsS --retry 2 --connect-timeout 15 --max-time 90 "https://raw.githubusercontent.com/sockc/Monitor/$VERSION/scripts/$name" -o "$dir/$name" || return 1
+ fi
+ bash -n "$dir/$name" || return 1
+}
+install_manager(){
+ local source="$1" stage
+ stage="$(mktemp "${SELF}.XXXXXX")" || return 1
+ if ! install -m 0755 "$source" "$stage" || ! mv -f "$stage" "$SELF";then rm -f "$stage";return 1;fi
+ note "monitorctl 已更新：$SELF"
+}
+with_scripts()(
+ local script="$1";shift
+ local tmp;tmp="$(mktemp -d)"
+ trap 'rm -rf "$tmp"' EXIT
+ fetch_script "$script" "$tmp" || fail "下载或校验 $script 失败"
+ if [[ "$script" == upgrade.sh ]];then
+  fetch_script backup.sh "$tmp" || fail "备份脚本校验失败"
+ fi
+ if [[ "$script" == upgrade.sh || "$script" == install-release.sh ]] && verified_release_assets;then
+  fetch_script monitorctl "$tmp" || fail "管理器校验失败；未修改服务"
+ fi
+ bash "$tmp/$script" "$@" || exit $?
+ if [[ -f "$tmp/monitorctl" ]];then
+  install_manager "$tmp/monitorctl" || note "服务操作成功，但管理器更新失败，请执行 self-update"
+ fi
+)
 
 validate_port(){
  [[ "$1" =~ ^[0-9]{1,5}$ ]] && ((10#$1>=1 && 10#$1<=65535)) || fail "端口应为 1–65535"
@@ -45,6 +86,7 @@ install_role(){
  need_root "install $role"
  available systemctl
  if installed "$role";then fail "monitor-$role 已安装，请使用：monitorctl upgrade $role";fi
+ select_release
  if [[ "$role" == server ]];then
   local port="${MONITOR_PORT:-8090}"
   if [[ -t 0 && -z "${MONITOR_PORT:-}" ]];then
@@ -78,6 +120,7 @@ upgrade_role(){
  need_root "upgrade $role"
  available systemctl
  installed "$role" || fail "未检测到 monitor-$role.service，请先安装"
+ select_release
  local selected="$role" other=""
  if installed server && installed agent;then
   selected=server
@@ -170,14 +213,15 @@ uninstall_role(){
  systemctl daemon-reload
  note "服务已卸载。配置、数据库和程序文件均已保留。"
 }
-update_self(){
+update_self()(
  need_root self-update
+ select_release
+ verified_release_assets || fail "旧版本不支持管理器校验发布；请使用最新正式版"
  local tmp;tmp="$(mktemp -d)"
- fetch_script monitorctl "$tmp"
- install -m 0755 "$tmp/monitorctl" "$SELF"
- rm -rf "$tmp"
- note "monitorctl 已更新：$SELF"
-}
+ trap 'rm -rf "$tmp"' EXIT
+ fetch_script monitorctl "$tmp" || fail "管理器下载或校验失败"
+ install_manager "$tmp/monitorctl" || fail "管理器更新失败"
+)
 usage(){
  cat <<'EOF'
 Monitor 管理器
@@ -192,7 +236,7 @@ Monitor 管理器
   sudo monitorctl db-maintain       备份后停服检查点及安全压缩
   sudo monitorctl uninstall server|agent  卸载服务（保留数据）
   sudo monitorctl self-update       更新管理器本身
-  monitorctl version                显示管理器默认版本
+  monitorctl version                显示管理器基准版本
 EOF
 }
 valid_role(){ [[ "$1" == server || "$1" == agent ]] || fail "请选择 server 或 agent"; }
@@ -236,7 +280,7 @@ main(){
   db-maintain) maintain_server_db;;
   uninstall) valid_role "$role";uninstall_role "$role";;
   self-update) update_self;;
-  version) note "Monitor 默认版本：$VERSION";;
+  version) note "Monitor 管理器基准版本：$VERSION";;
   help|-h|--help) usage;;
   *) usage;exit 2;;
  esac
