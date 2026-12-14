@@ -17,7 +17,7 @@
 在 Linux 主机执行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sockc/Monitor/main/scripts/monitorctl -o /tmp/monitorctl &&
+curl -fsSL https://github.com/sockc/Monitor/releases/latest/download/monitorctl-linux -o /tmp/monitorctl &&
 sudo install -m 0755 /tmp/monitorctl /usr/local/bin/monitorctl &&
 sudo monitorctl install server
 ```
@@ -29,7 +29,7 @@ sudo monitorctl install server
 先在面板「设置 → 节点管理 → 添加节点」创建 Linux 节点，再在目标主机执行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sockc/Monitor/main/scripts/monitorctl -o /tmp/monitorctl &&
+curl -fsSL https://github.com/sockc/Monitor/releases/latest/download/monitorctl-linux -o /tmp/monitorctl &&
 sudo install -m 0755 /tmp/monitorctl /usr/local/bin/monitorctl &&
 sudo monitorctl install agent
 ```
@@ -42,7 +42,7 @@ sudo monitorctl install agent
 
 ```powershell
 $p = Join-Path $env:TEMP 'monitor-install-windows.ps1'
-Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/sockc/Monitor/main/scripts/install-windows.ps1' -OutFile $p
+Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/sockc/Monitor/releases/latest/download/install-windows.ps1' -OutFile $p
 & $p -Action Install -Server 'https://monitor.example.com' -NodeName 'your-node-id'
 ```
 

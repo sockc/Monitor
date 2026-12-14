@@ -134,12 +134,12 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('add-menu').hidd
  switchSettingsTab('nodes');
  function generatedInstallCommand(url,id,token,target){
  if(target==='openwrt'){
-  return "wget -O /tmp/install-openwrt.sh https://raw.githubusercontent.com/sockc/Monitor/main/scripts/install-openwrt.sh && printf '%s\\n' '"+token+"' | sh /tmp/install-openwrt.sh '"+url+"' '"+id+"'";
+  return "wget -O /tmp/install-openwrt.sh https://github.com/sockc/Monitor/releases/latest/download/install-openwrt.sh && printf '%s\\n' '"+token+"' | sh /tmp/install-openwrt.sh '"+url+"' '"+id+"'";
  }
  if(target==='windows'){
-  return "$p=Join-Path $env:TEMP 'monitor-install-windows.ps1'; Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -TimeoutSec 40 'https://raw.githubusercontent.com/sockc/Monitor/main/scripts/install-windows.ps1' -OutFile $p; & $p -Action Install -Server '"+url+"' -NodeName '"+id+"' -Token '"+token+"'";
+  return "$p=Join-Path $env:TEMP 'monitor-install-windows.ps1'; Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -TimeoutSec 40 'https://github.com/sockc/Monitor/releases/latest/download/install-windows.ps1' -OutFile $p; & $p -Action Install -Server '"+url+"' -NodeName '"+id+"' -Token '"+token+"'";
  }
- return 'curl -fsSL https://raw.githubusercontent.com/sockc/Monitor/main/scripts/install-release.sh -o monitor-install.sh && sudo env MONITOR_SERVER='+url+' MONITOR_NODE_NAME='+id+' MONITOR_AGENT_TOKEN='+token+' bash monitor-install.sh agent';
+ return 'curl -fsSL https://github.com/sockc/Monitor/releases/latest/download/install-release.sh -o monitor-install.sh && sudo env MONITOR_SERVER='+url+' MONITOR_NODE_NAME='+id+' MONITOR_AGENT_TOKEN='+token+' bash monitor-install.sh agent';
 }
 function generatedReconnectCommand(url,id,token){
  return 'curl -fsSL https://raw.githubusercontent.com/sockc/Monitor/main/scripts/rebind-agent.sh -o /tmp/monitor-rebind.sh && sudo env MONITOR_SERVER='+url+' MONITOR_NODE_NAME='+id+' MONITOR_AGENT_TOKEN='+token+' bash /tmp/monitor-rebind.sh';

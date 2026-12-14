@@ -5,7 +5,7 @@ set -euo pipefail
 
 SELF="/usr/local/bin/monitorctl"
 REPO="https://github.com/sockc/Monitor"
-VERSION="${MONITOR_VERSION:-v0.9.29}"
+VERSION="${MONITOR_VERSION:-v0.9.30}"
 REQUESTED_VERSION="${MONITOR_VERSION:-}"
 
 note(){ printf '%s\n' "$*"; }

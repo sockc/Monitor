@@ -89,3 +89,6 @@ if REQUESTED_VERSION=../invalid resolve_version;then exit 1;fi
 if MOCK_RELEASE_URL=https://github.com/sockc/Monitor/releases/tag/v0.9.30-rc1 resolve_version;then exit 1;fi
 if MOCK_RELEASE_URL=https://example.com/releases/tag/v0.9.30 resolve_version;then exit 1;fi
 echo "Linux stable release resolution passed"
+
+grep -Fq 'MANAGER_HASH=' scripts/install-release.sh
+grep -Fq 'mv -f "$MANAGER_STAGE" /usr/local/bin/monitorctl' scripts/install-release.sh

@@ -16,7 +16,7 @@ fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in x86_64) ARCH=amd64;; aarch64|arm64) ARCH=arm64;; *) echo "Unsupported CPU $ARCH" >&2;exit 1;;esac
-VERSION="${MONITOR_VERSION:-v0.9.29}"
+VERSION="${MONITOR_VERSION:-v0.9.30}"
 BASE="https://github.com/sockc/Monitor/releases/download/$VERSION"
 
 # Validate prerequisites and agent credentials BEFORE installing any binary.
@@ -38,6 +38,17 @@ trap 'rm -rf "$TMP"' EXIT
 curl --proto '=https' --tlsv1.2 -fLSs --retry 3 "$BASE/monitor-linux-$ARCH" -o "$TMP/monitor"
 curl --proto '=https' --tlsv1.2 -fLSs --retry 3 "$BASE/SHA256SUMS" -o "$TMP/SHA256SUMS"
 (cd "$TMP";grep "monitor-linux-$ARCH$" SHA256SUMS | sed -E "s@[^[:space:]]*monitor-linux-$ARCH@monitor@" | sha256sum -c -)
+
+# Direct installs (including the Web clipboard command) must install the
+# same verified manager as monitorctl-driven installs.
+[[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid version" >&2;exit 1; }
+MANAGER_HASH="$(awk '$2=="monitorctl-linux" || $2=="*monitorctl-linux" {print $1}' "$TMP/SHA256SUMS")"
+[[ "$MANAGER_HASH" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "Missing or duplicate manager checksum" >&2;exit 1; }
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fLSs --retry 3 "$BASE/monitorctl-linux" -o "$TMP/monitorctl-linux"
+(cd "$TMP";printf '%s  monitorctl-linux\n' "$MANAGER_HASH" | sha256sum -c -)
+bash -n "$TMP/monitorctl-linux"
+chmod 755 "$TMP/monitor"
+[[ "$("$TMP/monitor" -version)" == "$VERSION" ]] || { echo "Release version mismatch" >&2;exit 1; }
 
 install -d -m 0700 /etc/monitor
 umask 077
@@ -108,4 +119,10 @@ chmod 644 "/etc/systemd/system/monitor-$MODE.service"
 systemctl daemon-reload
 systemctl enable --now "monitor-$MODE.service"
 systemctl --no-pager --full status "monitor-$MODE.service"
+MANAGER_STAGE="$(mktemp /usr/local/bin/.monitorctl.XXXXXX)"
+if ! install -m 0755 "$TMP/monitorctl-linux" "$MANAGER_STAGE" || ! mv -f "$MANAGER_STAGE" /usr/local/bin/monitorctl;then
+ rm -f "$MANAGER_STAGE"
+ echo "Service installed; manager installation failed. See migration guide." >&2
+ exit 1
+fi
 echo "Monitor $MODE installed ($VERSION). Configuration preserved at $ENVFILE."

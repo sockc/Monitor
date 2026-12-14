@@ -2,7 +2,7 @@
 set -euo pipefail
 [[ "${EUID}" -eq 0 ]] || { echo "root required";exit 1; }
 MODE="${1:-}";[[ "$MODE" == server || "$MODE" == agent ]] || { echo "Usage: sudo bash upgrade.sh server|agent";exit 1; }
-VERSION="${MONITOR_VERSION:-v0.9.29}"
+VERSION="${MONITOR_VERSION:-v0.9.30}"
 ARCH="$(uname -m)";case "$ARCH" in x86_64)ARCH=amd64;;aarch64|arm64)ARCH=arm64;;*)exit 1;;esac
 ROOT="https://github.com/sockc/Monitor/releases/download/$VERSION"
 command -v flock >/dev/null || { echo "flock required" >&2;exit 1; }
@@ -47,6 +47,8 @@ echo "[1/5] Downloading $VERSION and verifying SHA256"
 curl -fLsS --retry 3 "$ROOT/monitor-linux-$ARCH" -o "$T/monitor"
 curl -fLsS --retry 3 "$ROOT/SHA256SUMS" -o "$T/SHA256SUMS"
 (cd "$T";grep "monitor-linux-$ARCH$" SHA256SUMS | sed -E "s@[^[:space:]]*monitor-linux-$ARCH@monitor@" | sha256sum -c -)
+chmod 755 "$T/monitor"
+[[ "$("$T/monitor" -version)" == "$VERSION" ]] || { echo "Release version mismatch" >&2;exit 1; }
 systemctl is-active --quiet "monitor-$MODE.service" || { echo "service not running" >&2;exit 1; }
 # Direct callers must not replace a shared binary without the Server backup.
 if [[ "$MODE" == agent ]] && systemctl cat monitor-server.service >/dev/null 2>&1;then
