@@ -82,7 +82,7 @@ func parseWindowsNetwork(out string)(uint64,uint64,bool){
 func collect(name string,prev cpuTimes)(Sample,cpuTimes){
  now:=readCPU()
  host,_:=os.Hostname()
- sample:=Sample{Name:name,Hostname:host,OS:"Windows",Arch:runtime.GOARCH,CPUCores:runtime.NumCPU(),CPUModel:windowsCPUModel(),Timestamp:time.Now().UTC()}
+ sample:=Sample{Name:name,Hostname:host,OS:windowsOSVersion(),Arch:runtime.GOARCH,CPUCores:runtime.NumCPU(),CPUModel:windowsCPUModel(),Timestamp:time.Now().UTC()}
  if now.total>prev.total&&now.idle>=prev.idle&&now.idle-prev.idle<=now.total-prev.total{
   sample.CPU=winPercent(now.total-prev.total-(now.idle-prev.idle),now.total-prev.total)
  }
