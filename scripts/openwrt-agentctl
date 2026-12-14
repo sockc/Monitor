@@ -49,30 +49,7 @@ download(){
  else wget -O "$2" "$1"; fi
 }
 # BEGIN RELEASE RESOLUTION
-valid_release(){ printf '%s\n' "$1" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+
-(cd "$TMP" && cp new "$BIN" && grep "  $BIN$" SHA256SUMS | sha256sum -c - && rm -f "$BIN") || exit 1
-chmod 755 "$TMP/new"
-[ "$("$TMP/new" -version)" = "$VERSION" ] || { echo "Release version mismatch" >&2; exit 1; }
-"$TMP/new" -config "$CFG" -check-config
-SIZE="$(wc -c < "$TMP/new" | tr -d ' ')"
-FREE="$(df -k /overlay | awk 'END {print $4}')"
-[ "$FREE" -gt "$(( (SIZE+1023)/1024+10240 ))" ] || { echo "Insufficient overlay flash" >&2; exit 1; }
-cp "$APP" "$TMP/previous"
-cp "$TMP/new" "$STAGE"
-chmod 755 "$STAGE"
-"$INIT" stop
-mv -f "$STAGE" "$APP"
-START_OK=true
-"$INIT" start || START_OK=false
-sleep 3
-if [ "$START_OK" = true ] && pidof monitor-openwrt-agent >/dev/null 2>&1; then update_manager;echo "Upgrade successful: $VERSION";exit 0;fi
-echo "Agent failed to start, restoring previous binary" >&2
-"$INIT" stop || true
-cp "$TMP/previous" "$APP"
-chmod 755 "$APP"
-"$INIT" start || { echo "Previous binary restored but service restart failed" >&2;exit 1; }
-exit 1
-; }
+valid_release(){ printf '%s\n' "$1" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; }
 resolve_release(){
  if [ -n "${MONITOR_VERSION:-}" ]; then
   valid_release "$MONITOR_VERSION" || { echo "Invalid release version" >&2; return 1; }
@@ -102,7 +79,6 @@ if [ "$("$APP" -version)" = "$VERSION" ]; then
  exit 0
 fi
 download "$URL/$BIN" "$TMP/new"
-download "$URL/SHA256SUMS" "$TMP/SHA256SUMS"
 (cd "$TMP" && cp new "$BIN" && grep "  $BIN$" SHA256SUMS | sha256sum -c - && rm -f "$BIN") || exit 1
 chmod 755 "$TMP/new"
 [ "$("$TMP/new" -version)" = "$VERSION" ] || { echo "Release version mismatch" >&2; exit 1; }
@@ -118,7 +94,7 @@ mv -f "$STAGE" "$APP"
 START_OK=true
 "$INIT" start || START_OK=false
 sleep 3
-if [ "$START_OK" = true ] && pidof monitor-openwrt-agent >/dev/null 2>&1; then echo "Upgrade successful";exit 0;fi
+if [ "$START_OK" = true ] && pidof monitor-openwrt-agent >/dev/null 2>&1; then update_manager;echo "Upgrade successful: $VERSION";exit 0;fi
 echo "Agent failed to start, restoring previous binary" >&2
 "$INIT" stop || true
 cp "$TMP/previous" "$APP"

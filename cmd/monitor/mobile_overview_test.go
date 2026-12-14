@@ -9,7 +9,7 @@ import (
 // Guard against regressions which previously made the three responsive
 // dashboard layouts indistinguishable and stacked filters at mobile widths.
 func TestMobileDashboardControls(t *testing.T) {
- elements:=[]string{"node-search","nav-search-toggle","nav-search-panel","metadata-sort","add-node","total","online","offline","alert-count"}
+ elements:=[]string{"node-search","nav-search-toggle","nav-search-panel","metadata-sort","show-add-node","total","online","offline","alert-count"}
  ids:=map[string]int{}
  for _,m:=range regexp.MustCompile(`\bid="([^"]+)"`).FindAllStringSubmatch(dashboardHTML,-1){ids[m[1]]++}
  for _,id:=range elements{if ids[id]!=1{t.Errorf("element %q should appear exactly once, got %d",id,ids[id])}}
