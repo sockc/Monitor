@@ -39,13 +39,26 @@ esac
 ARCH="$(detect_arch)"
 BIN="monitor-openwrt-linux-$ARCH"
 [ -f "$CFG" ] && [ -x "$INIT" ] && [ -x "$APP" ] || { echo "Install Agent first" >&2; exit 1; }
-TMP="$(mktemp -d /tmp/monitor-upgrade.XXXXXX)"
+[ "$(id -u)" = 0 ] || { echo "root required" >&2; exit 1; }
+umask 077
+LOCK=/tmp/monitor-agent-upgrade.lock
+mkdir "$LOCK" 2>/dev/null || { echo "Another upgrade is running (or stale lock: $LOCK)" >&2; exit 1; }
+TMP="$(mktemp -d /tmp/monitor-upgrade.XXXXXX)" || { rmdir "$LOCK";exit 1; }
 STAGE=/usr/bin/.monitor-agent-next.$$
 MANAGER_STAGE=/usr/sbin/.monitor-agentctl-next.$$
-finish(){ rm -f "$STAGE" "$MANAGER_STAGE" "$TMP/new" "$TMP/SHA256SUMS" "$TMP/previous" "$TMP/$BIN" "$TMP/release.json" "$TMP/monitor-openwrt-agentctl"; rmdir "$TMP" 2>/dev/null || true; }
+PRESERVE=false
+finish(){
+ rm -f "$STAGE" "$MANAGER_STAGE"
+ if [ "$PRESERVE" = true ]; then
+  echo "Recovery backup preserved: $TMP/previous" >&2
+ else
+  rm -rf "$TMP"
+ fi
+ rmdir "$LOCK" 2>/dev/null || true
+}
 trap finish EXIT
 download(){
- if command -v curl >/dev/null 2>&1; then curl -fL "$1" -o "$2"
+ if command -v curl >/dev/null 2>&1; then curl -fL --connect-timeout 10 --max-time 120 "$1" -o "$2"
  else wget -O "$2" "$1"; fi
 }
 # BEGIN RELEASE RESOLUTION
@@ -64,40 +77,74 @@ resolve_release(){
  printf '%s\n' "$tag"
 }
 # END RELEASE RESOLUTION
+# BEGIN VERIFIED ASSET
+verify_asset(){
+ asset="$1";file="$2"
+ expected="$(awk -v name="$asset" '$2==name || $2=="*"name {print $1}' "$TMP/SHA256SUMS")"
+ printf '%s\n' "$expected" | grep -Eq '^[0-9a-fA-F]{64}$' || return 1
+ [ "$(printf '%s\n' "$expected" | wc -l)" -eq 1 ] || return 1
+ actual="$(sha256sum "$file")" || return 1
+ [ "$(printf '%s' "${actual%% *}" | tr A-F a-f)" = "$(printf '%s' "$expected" | tr A-F a-f)" ]
+}
+# END VERIFIED ASSET
 VERSION="$(resolve_release)"
 URL="https://github.com/sockc/Monitor/releases/download/$VERSION"
 download "$URL/SHA256SUMS" "$TMP/SHA256SUMS"
-download "$URL/monitor-openwrt-agentctl" "$TMP/monitor-openwrt-agentctl"
-(cd "$TMP" && grep "  monitor-openwrt-agentctl$" SHA256SUMS | sha256sum -c -)
-sh -n "$TMP/monitor-openwrt-agentctl"
-cp "$TMP/monitor-openwrt-agentctl" "$MANAGER_STAGE"
-chmod 755 "$MANAGER_STAGE"
-update_manager(){ mv -f "$MANAGER_STAGE" "$MANAGER"; }
-if [ "$("$APP" -version)" = "$VERSION" ]; then
+# Downgrading to an old release must not restore its version-pinned manager.
+if printf '%s\n' "$VERSION" | awk -F. '{sub(/^v/,"",$1);exit !($1>0||$2>9||($2==9&&$3>=30))}';then
+ download "$URL/monitor-openwrt-agentctl" "$TMP/monitor-openwrt-agentctl"
+ verify_asset monitor-openwrt-agentctl "$TMP/monitor-openwrt-agentctl" || { echo "Manager checksum mismatch" >&2;exit 1; }
+ sh -n "$TMP/monitor-openwrt-agentctl"
+ cp "$TMP/monitor-openwrt-agentctl" "$MANAGER_STAGE"
+ chmod 755 "$MANAGER_STAGE"
+fi
+update_manager(){
+ if [ -f "$MANAGER_STAGE" ];then
+  mv -f "$MANAGER_STAGE" "$MANAGER" || { echo "Manager update failed; retry upgrade" >&2;return 1; }
+ fi
+}
+if [ "$("$APP" -version)" = "$VERSION" ] && verify_asset "$BIN" "$APP"; then
  update_manager
  echo "Already installed: $VERSION; no service restart needed"
  exit 0
 fi
 download "$URL/$BIN" "$TMP/new"
-(cd "$TMP" && cp new "$BIN" && grep "  $BIN$" SHA256SUMS | sha256sum -c - && rm -f "$BIN") || exit 1
+verify_asset "$BIN" "$TMP/new" || { echo "Agent checksum mismatch" >&2;exit 1; }
 chmod 755 "$TMP/new"
-[ "$("$TMP/new" -version)" = "$VERSION" ] || { echo "Release version mismatch" >&2; exit 1; }
+[ "$("$TMP/new" -version)" = "$VERSION" ] || { echo "Release version mismatch" >&2;exit 1; }
 "$TMP/new" -config "$CFG" -check-config
 SIZE="$(wc -c < "$TMP/new" | tr -d ' ')"
 FREE="$(df -k /overlay | awk 'END {print $4}')"
-[ "$FREE" -gt "$(( (SIZE+1023)/1024+10240 ))" ] || { echo "Insufficient overlay flash" >&2; exit 1; }
+[ "$FREE" -gt "$(( (SIZE+1023)/1024+10240 ))" ] || { echo "Insufficient overlay flash" >&2;exit 1; }
 cp "$APP" "$TMP/previous"
 cp "$TMP/new" "$STAGE"
 chmod 755 "$STAGE"
+WAS_RUNNING=false
+if pidof monitor-openwrt-agent >/dev/null 2>&1;then WAS_RUNNING=true;fi
+# After this point preserve the backup on interrupted or failed recovery.
+PRESERVE=true
 "$INIT" stop
-mv -f "$STAGE" "$APP"
 START_OK=true
-"$INIT" start || START_OK=false
+if ! mv -f "$STAGE" "$APP";then
+ START_OK=false
+elif ! "$INIT" start;then
+ START_OK=false
+fi
 sleep 3
-if [ "$START_OK" = true ] && pidof monitor-openwrt-agent >/dev/null 2>&1; then update_manager;echo "Upgrade successful: $VERSION";exit 0;fi
+if [ "$START_OK" = true ] && pidof monitor-openwrt-agent >/dev/null 2>&1; then
+ PRESERVE=false
+ update_manager
+ echo "Upgrade successful: $VERSION"
+ exit 0
+fi
 echo "Agent failed to start, restoring previous binary" >&2
 "$INIT" stop || true
-cp "$TMP/previous" "$APP"
-chmod 755 "$APP"
-"$INIT" start || { echo "Previous binary restored but service restart failed" >&2;exit 1; }
+cp "$TMP/previous" "$STAGE" && chmod 755 "$STAGE" && mv -f "$STAGE" "$APP" || exit 1
+if [ "$WAS_RUNNING" = true ];then
+ "$INIT" start || exit 1
+ sleep 3
+ pidof monitor-openwrt-agent >/dev/null 2>&1 || exit 1
+fi
+PRESERVE=false
+echo "Upgrade failed; previous binary restored" >&2
 exit 1

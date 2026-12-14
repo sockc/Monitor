@@ -107,19 +107,11 @@ function Install-Manager([string]$targetDir) {
  Write-Host '管理工具已更新。重新打开终端后可使用 monitorctl upgrade。'
 }
 function Download-Release([string]$targetDir) {
- $fileName='monitor-windows-amd64.exe'
- $base="https://github.com/sockc/Monitor/releases/download/$Version"
- $binary=Join-Path $targetDir $fileName
- $checksums=Join-Path $targetDir 'SHA256SUMS'
  Write-Host "正在下载 Monitor $Version（Windows x64）..."
- Invoke-WebRequest -UseBasicParsing -TimeoutSec 40 -Uri "$base/$fileName" -OutFile $binary
- Invoke-WebRequest -UseBasicParsing -TimeoutSec 40 -Uri "$base/SHA256SUMS" -OutFile $checksums
- $manifest=[IO.File]::ReadAllText($checksums)
- $expected=[regex]::Match($manifest,'(?im)^([0-9a-f]{64})\s+\*?monitor-windows-amd64\.exe\s*$')
- if (-not $expected.Success) {throw 'SHA256SUMS 未包含 Windows 安装包校验值。'}
- $actual=(Get-FileHash -Algorithm SHA256 -Path $binary).Hash
- if ($actual -ine $expected.Groups[1].Value) {throw 'Windows 程序 SHA256 校验失败，安装已停止。'}
- Write-Host 'SHA256 校验通过。'
+ $binary=Download-VerifiedAsset $targetDir 'monitor-windows-amd64.exe'
+ $actualVersion=(& $binary -version | Out-String).Trim()
+ if ($LASTEXITCODE -ne 0 -or $actualVersion -cne $Version) {throw '安装包版本与目标 Release 不一致。'}
+ Write-Host 'SHA256 与版本校验通过。'
  return $binary
 }
 function Set-ServiceRecovery {
@@ -133,12 +125,13 @@ function Show-Service {
  $s=Existing-Service
  if ($null -eq $s) {Write-Host 'MonitorAgent 未安装。';return}
  Write-Host ("MonitorAgent 服务状态：" + $s.Status)
+ if (Test-Path -LiteralPath $program -PathType Leaf) {Write-Host ("当前版本：" + (& $program -version))}
  Write-Host "程序：$program"
  Write-Host "配置：$config"
 }
 Require-Admin
 if ([Environment]::Is64BitOperatingSystem -ne $true -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
- throw 'V0.9.16 仅发布 Windows x64 (AMD64) 安装包。'
+ throw '仅支持 Windows x64 (AMD64) 安装包。'
 }
 if ($Action -eq 'Manage') {
  while ($true) {
@@ -204,8 +197,8 @@ try {
    if ([version]($Version.Substring(1)) -ge [version]'0.9.30') {Install-Manager $tmp}
    Write-Host "已安装 $Version，无需重启服务。";return
   }
-  if ($old.Status -ne 'Stopped') {Stop-Service -Name $service -Force -ErrorAction Stop;$stoppedForUpgrade=$true}
   Copy-Item -LiteralPath $program -Destination $backup -Force
+  if ($old.Status -ne 'Stopped') {Stop-Service -Name $service -Force -ErrorAction Stop;$stoppedForUpgrade=$true}
  }
  $replaced=$true
  Copy-Item $binary $program -Force
