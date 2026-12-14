@@ -16,8 +16,7 @@ import (
 )
 
 // Native Win32 counters are sampled without PowerShell or WMI subprocesses.
-// netstat -e is used for basic total Ethernet counters; per-adapter accounting
-// is a separate feature and should not be inferred from the aggregate here.
+// Network counters use IP Helper on the selected outbound interface.
 var (
  kernel32=syscall.NewLazyDLL("kernel32.dll")
  getSystemTimes=kernel32.NewProc("GetSystemTimes")
@@ -70,14 +69,6 @@ func windowsDisk()(total,used uint64){
  if free>capacity{free=capacity}
  return capacity,capacity-free
 }
-func windowsNetwork()(received,sent uint64,ok bool){
- // Locale-independent detection: the first data row with two decimal values
- // is the Ethernet byte counter in Windows' "netstat -e" output.
- ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
- out,e:=exec.CommandContext(ctx,"netstat.exe","-e").Output()
- if e!=nil{return 0,0,false}
- return parseWindowsNetwork(string(out))
-}
 func parseWindowsNetwork(out string)(uint64,uint64,bool){
  for _,line:=range strings.Split(out,"\n"){
   fields:=strings.Fields(line)
@@ -105,7 +96,7 @@ func collect(name string,prev cpuTimes)(Sample,cpuTimes){
  }
  sample.DiskTotal,sample.DiskUsed=windowsDisk()
  sample.Disk=winPercent(sample.DiskUsed,sample.DiskTotal)
- rx,tx,ok:=windowsNetwork();sample.RxBytes=rx;sample.TxBytes=tx;if !ok{sample.WANInterface="unavailable"}
+ rx,tx,identity,ok:=windowsNetwork();sample.RxBytes=rx;sample.TxBytes=tx;sample.WANInterface=identity;if !ok{sample.WANInterface="unavailable"}
  if up,_,_:=getTickCount64.Call();up>0{sample.Uptime=uint64(up)/1000}
  return sample,now
 }
