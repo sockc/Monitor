@@ -29,6 +29,7 @@ type telegramPublicSettings struct {
 type telegramPublicDelivery struct {
  ID int64 `json:"id"`
  Node string `json:"node"`
+ DisplayName string `json:"display_name,omitempty"`
  Kind string `json:"kind"`
  Phase string `json:"phase"`
  State string `json:"state"`
@@ -92,8 +93,8 @@ func readTelegramPublic(ctx context.Context,db *sql.DB)(telegramPublicSettings,[
  out:=[]telegramPublicDelivery{}
  if e!=nil{return p,out,e}
  if p.Network,e=readTelegramNetworkSettings(ctx,db);e!=nil{return p,out,e}
- rows,e:=db.QueryContext(ctx,"SELECT id,node,kind,phase,state,created,finished,attempts,http_status FROM telegram_deliveries ORDER BY id DESC LIMIT 100");if e!=nil{return p,out,e};defer rows.Close()
- for rows.Next(){var v telegramPublicDelivery;if e=rows.Scan(&v.ID,&v.Node,&v.Kind,&v.Phase,&v.State,&v.Created,&v.Finished,&v.Attempts,&v.HTTPStatus);e!=nil{return p,out,e};out=append(out,v)}
+ rows,e:=db.QueryContext(ctx,"SELECT d.id,d.node,d.kind,d.phase,d.state,d.created,d.finished,d.attempts,d.http_status,COALESCE(m.display_name,''),COALESCE(l.payload,'') FROM telegram_deliveries d LEFT JOIN node_metadata m ON m.name=d.node LEFT JOIN node_latest l ON l.name=d.node ORDER BY d.id DESC LIMIT 100");if e!=nil{return p,out,e};defer rows.Close()
+ for rows.Next(){var v telegramPublicDelivery;var display,payload string;if e=rows.Scan(&v.ID,&v.Node,&v.Kind,&v.Phase,&v.State,&v.Created,&v.Finished,&v.Attempts,&v.HTTPStatus,&display,&payload);e!=nil{return p,out,e};if v.Node!=""{v.DisplayName=telegramNodeLabel(v.Node,display,payload)};out=append(out,v)}
  return p,out,rows.Err()
 }
 
