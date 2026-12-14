@@ -386,6 +386,7 @@ func ingestWithPolicy(ctx context.Context,db *sql.DB,s Sample,token,legacy strin
  if e!=nil&&e!=sql.ErrNoRows{return true,false,e}
  if e==nil&&latest.Valid&&s.Timestamp.Unix()<=latest.Int64{return true,false,nil}
  if e=recordTrafficIncrementTx(ctx,tx,s);e!=nil{return true,false,e}
+ if e=observeTelegramWANTx(ctx,tx,s);e!=nil{return true,false,e}
  if e=observeBootCycleTx(ctx,tx,s);e!=nil{return true,false,e}
  if e=observeTelegramIPsTx(ctx,tx,s);e!=nil{return true,false,e}
  // History carries only the counters needed for legacy traffic queries.
