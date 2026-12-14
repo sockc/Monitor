@@ -103,6 +103,7 @@ func openDB(path string)(*sql.DB,error){
  "CREATE TABLE IF NOT EXISTS node_geo(name TEXT PRIMARY KEY,public_ip TEXT NOT NULL DEFAULT '',auto_location TEXT NOT NULL DEFAULT '',updated_at INTEGER NOT NULL DEFAULT 0)",
  "CREATE TABLE IF NOT EXISTS node_profile(name TEXT PRIMARY KEY,provider TEXT NOT NULL DEFAULT '',country_code TEXT NOT NULL DEFAULT '',price_value REAL NOT NULL DEFAULT 0,price_currency TEXT NOT NULL DEFAULT 'USD',billing_cycle TEXT NOT NULL DEFAULT 'year',period_start TEXT NOT NULL DEFAULT '',port_mbps INTEGER NOT NULL DEFAULT 0,has_ipv4 INTEGER NOT NULL DEFAULT -1,has_ipv6 INTEGER NOT NULL DEFAULT -1)",
  }{if _,err=db.Exec(q);err!=nil{db.Close();return nil,fmt.Errorf("schema: %w",err)}}
+ if err=telegramSchema(db);err!=nil{db.Close();return nil,err}
  // Migration for existing installations: preserve all stored metadata and
  // add a user-controlled geographic location without guessing from public IP.
  rows,err:=db.Query("PRAGMA table_info(node_metadata)")
@@ -221,6 +222,7 @@ func revokeNode(ctx context.Context,db *sql.DB,name string)error{
  // all its alert records in the same transaction as its authentication tombstone.
  tx,err:=db.BeginTx(ctx,nil);if err!=nil{return err};defer tx.Rollback()
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash",name,"REVOKED");err!=nil{return err}
+ if _,err=tx.ExecContext(ctx,"UPDATE telegram_deliveries SET state='cancelled',finished=? WHERE node=? AND state='pending'",time.Now().Unix(),name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM alert_events WHERE node=?",name);err!=nil{return err}
  now:=time.Now()
  if err=cancelNodeOperations(ctx,tx,name,now);err!=nil{return err}
@@ -252,6 +254,7 @@ func removeNode(ctx context.Context,db *sql.DB,name string)error{
  if _,err=tx.ExecContext(ctx,"DELETE FROM node_limits WHERE name=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM node_alert_policy WHERE name=?",name);err!=nil{return err}
  // A deleted node must never leave active or recovered alarms behind.
+ if _,err=tx.ExecContext(ctx,"UPDATE telegram_deliveries SET state='cancelled',finished=? WHERE node=? AND state='pending'",time.Now().Unix(),name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"DELETE FROM alert_events WHERE node=?",name);err!=nil{return err}
  if _,err=tx.ExecContext(ctx,"INSERT INTO agent_tokens(name,hash) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash",name,"REVOKED");err!=nil{return err}
  now:=time.Now()

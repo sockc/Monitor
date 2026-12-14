@@ -1081,7 +1081,7 @@ function renderTelegramDeliveries(rows){
  const states={pending:'等待发送',sent:'已发送',failed:'发送失败',cancelled:'已取消'};
  for(const v of (Array.isArray(rows)?rows:[])){
   const item=document.createElement('div'),title=document.createElement('strong'),sub=document.createElement('small');
-  title.textContent=(v.phase==='test'?'测试通知':(v.node||'Monitor')+' · '+alertName(v.kind)+(v.phase==='resolved'?' · 恢复':' · 告警'))+' · '+(states[v.state]||v.state);
+  title.textContent=(v.phase==='test'?'测试通知':v.phase==='lifecycle'?(v.node||'Monitor')+' · '+({reboot:'检测到节点重启',upgrade_succeeded:'Agent 升级成功',upgrade_failed:'Agent 升级失败',upgrade_rolled_back:'Agent 升级已回滚'}[v.kind]||v.kind):(v.node||'Monitor')+' · '+alertName(v.kind)+(v.phase==='resolved'?' · 恢复':' · 告警'))+' · '+(states[v.state]||v.state);
   sub.textContent=new Date(v.created*1000).toLocaleString()+' · 尝试 '+v.attempts+' 次'+(v.http_status?' · HTTP '+v.http_status:'');
   item.append(title,sub);root.append(item);
  }

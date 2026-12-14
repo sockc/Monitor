@@ -43,10 +43,15 @@ func processTelegramDelivery(ctx context.Context,db *sql.DB,client *http.Client,
  // A removed or rebound node must not deliver an obsolete event.
  if d.Phase!="test"{
  var exists int
+ if d.Phase=="lifecycle"{
+ e=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM telegram_lifecycle a WHERE a.id=? AND a.node=? AND NOT EXISTS (SELECT 1 FROM agent_tokens t WHERE t.name=a.node AND t.hash='REVOKED')",d.EventID,d.Node).Scan(&exists)
+ }else{
  e=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM alert_events a WHERE a.id=? AND a.node=? AND NOT EXISTS (SELECT 1 FROM agent_tokens t WHERE t.name=a.node AND t.hash='REVOKED')",d.EventID,d.Node).Scan(&exists)
+ }
  if e!=nil{return 0,e};if exists==0{return 0,cancelTelegramDelivery(ctx,db,d,now.Unix())}
  policies,e:=readManagementPolicies(ctx,db);if e!=nil{return 0,e}
- if policies[d.Node].paused(d.Kind,now){
+ kind:=d.Kind;if d.Phase=="lifecycle"{kind="offline"}
+ if policies[d.Node].paused(kind,now){
   return 0,cancelTelegramDelivery(ctx,db,d,now.Unix())
  }
  }
@@ -54,6 +59,7 @@ func processTelegramDelivery(ctx context.Context,db *sql.DB,client *http.Client,
  current,currentRev,e:=readTelegramSettings(ctx,db);if e!=nil{return 0,e}
  if !current.Enabled||currentRev!=rev{return 0,cancelTelegramDelivery(ctx,db,d,now.Unix())}
  msg:=fmt.Sprintf("Monitor | %s\n节点: %s\n事件: %s\n时间: %s",d.Phase,d.Node,d.Kind,time.Unix(d.Created,0).UTC().Format(time.RFC3339))
+ if d.Phase=="lifecycle"{msg=fmt.Sprintf("Monitor | %s\n节点: %s\n时间: %s",lifecycleTelegramLabel(d.Kind),d.Node,time.Unix(d.Created,0).UTC().Format(time.RFC3339))}
  if d.Phase=="test"{msg="Monitor | Telegram 测试通知"}
  r:=sendTelegram(ctx,client,current,msg)
  if ctx.Err()!=nil{return 0,ctx.Err()}
