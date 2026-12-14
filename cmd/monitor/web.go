@@ -151,7 +151,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
       <label class="form-field settings-check"><input type="checkbox" id="telegram-ipv4"><span>公网 IPv4 变化</span></label>
       <label class="form-field"><span>公网 IPv6 变化</span><select id="telegram-ipv6"><option value="off">关闭</option><option value="prefix">仅 /64 前缀变化</option><option value="address">完整地址变化</option></select></label>
       <label class="form-field settings-check"><input type="checkbox" id="telegram-wan"><span>OpenWrt WAN 重拨</span></label>
-      <small class="form-wide field-hint">IP 变化连续三次有效上报确认；前缀模式忽略同一 /64 内的地址轮换。WAN 重拨检测需要支持 WAN 时长的 Agent。</small>
+      <small class="form-wide field-hint">IP 变化连续三次有效上报确认，随后在 120 秒窗口内合并同节点同类型变化；前缀模式忽略同一 /64 内的地址轮换。WAN 重拨检测需要支持 WAN 时长的 Agent。</small>
       <div class="form-actions"><button type="submit" class="primary-btn">保存通知设置</button><button type="button" id="telegram-test" class="subtle-btn" disabled>测试发送</button><button type="button" id="telegram-clear" class="danger-btn" disabled>清除凭据</button><span id="telegram-status" class="form-feedback" role="status"></span></div>
      </form>
      <details><summary>最近投递记录</summary><div id="telegram-deliveries" class="detail-data-grid"></div></details>
