@@ -188,7 +188,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
   <div id="storage-kpis" class="storage-kpis"></div><div id="storage-budget-bars" class="storage-budget-bars"></div>
   <details class="storage-disclosure"><summary>数据库与备份详细信息</summary><div id="storage-values" class="detail-data-grid"></div></details>
   <p class="field-hint">数据库有效页与 WAL 使用软上限；物理压缩请使用 sudo monitorctl db-maintain。</p></section>
-  <section class="settings-card storage-section"><div class="panel-title"><div><h3>网页数据库备份</h3><p class="muted">独立于命令行备份，默认关闭；最多3份，合计256 MiB。</p></div><button type="button" id="web-backup-refresh" class="subtle-btn">刷新</button></div>
+  <section class="settings-card storage-section"><div class="panel-title"><div><h3>网页数据库备份</h3><p class="muted">独立于命令行备份，默认关闭；最多3份，合计256 MiB。新网页备份不含 Telegram 凭据，恢复后需重新配置通知。</p></div><button type="button" id="web-backup-refresh" class="subtle-btn">刷新</button></div>
   <div id="web-backup-summary" class="field-hint" role="status">按需读取</div><div class="form-actions"><button type="button" id="web-backup-create" class="primary-btn" disabled>创建备份</button></div><p id="web-backup-status" role="status" class="form-feedback"></p>
   <div id="web-backup-list" class="web-backup-list"></div><p class="field-hint">快照包含配置和凭据哈希，请妥善保管。网页不支持在线恢复；不影响 root 备份，不自动删除。恢复或大数据库备份仍使用本地维护流程。</p></section>
   <section class="settings-card storage-section"><div class="panel-title"><h3>资源历史策略</h3><span class="muted">实时监控和流量不受影响</span></div>

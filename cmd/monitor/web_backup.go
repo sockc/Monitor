@@ -131,6 +131,7 @@ func(b *webBackups) create(ctx context.Context)(webBackupEntry,error){
  path:=filepath.Join(tmp,"monitor.db")
  if _,e=db.ExecContext(ctx,"VACUUM INTO ?",path);e!=nil{return v,e}
  if e=os.Chmod(path,0600);e!=nil{return v,e}
+ if e=sanitizeTelegramBackup(ctx,path,stamp.Unix());e!=nil{return v,e}
  if e=backupQuickCheck(ctx,path);e!=nil{return v,e}
  f,st,e:=backupRegular(path);if e!=nil{return v,e}
  if st.Size()<=0||st.Size()>webBackupLimit-used{f.Close();return v,errWebBackupLimit}
