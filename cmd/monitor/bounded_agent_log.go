@@ -25,7 +25,14 @@ func(w *boundedAgentLog)open()error{
  f,e:=os.OpenFile(w.path,os.O_CREATE|os.O_WRONLY|os.O_APPEND,0600);if e!=nil{return e}
  st,e:=f.Stat();if e!=nil{f.Close();return e}
  w.file=f;w.size=st.Size()
- if w.size>w.limit{if e=f.Truncate(0);e!=nil{f.Close();w.file=nil;return e};w.size=0}
+ if w.size>w.limit{
+  if e=f.Close();e!=nil{w.file=nil;return e};w.file=nil
+  // On Windows an append-only handle lacks the access needed for Truncate.
+  f,e=os.OpenFile(w.path,os.O_CREATE|os.O_WRONLY|os.O_TRUNC,0600);if e!=nil{return e}
+  if e=f.Close();e!=nil{return e}
+  f,e=os.OpenFile(w.path,os.O_WRONLY|os.O_APPEND,0600);if e!=nil{return e}
+  w.file=f;w.size=0
+ }
  return nil
 }
 func(w *boundedAgentLog)Write(p []byte)(int,error){

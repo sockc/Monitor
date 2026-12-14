@@ -39,7 +39,7 @@ func alertSchema(db *sql.DB)error{
  // adding the partial unique index; retain the earliest active event.
  "UPDATE alert_events SET end=CASE WHEN start>0 THEN start ELSE CAST(strftime('%s','now') AS INTEGER) END WHERE end=0 AND id NOT IN (SELECT MIN(id) FROM alert_events WHERE end=0 GROUP BY node,kind)",
  "CREATE UNIQUE INDEX IF NOT EXISTS alert_one_open ON alert_events(node,kind) WHERE end=0",
- }{if _,e:=db.Exec(q);e!=nil{return e}};return nil
+ }{if _,e:=db.Exec(q);e!=nil{return e}};return telegramSchema(db)
 }
 // purgeRevokedAlerts is a one-time, idempotent migration for versions which
 // removed a node without deleting its alert history. REVOKED tombstones are
