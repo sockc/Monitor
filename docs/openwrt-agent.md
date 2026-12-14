@@ -1,6 +1,6 @@
 # Monitor OpenWrt Agent
 
-V0.9.27 候选：aarch64、x86_64、armv7l，使用 procd。新增架构需通过交叉编译与实际设备验证；MIPS 和 ARMv5/v6 不支持。独立 Agent，不安装数据库、Web 或 Docker。
+V0.9.27 支持架构：aarch64、x86_64、armv7l，使用 procd。新增架构需通过交叉编译与实际设备验证；MIPS 和 ARMv5/v6 不支持。独立 Agent，不安装数据库、Web 或 Docker。
 
 ## 首次安装
 
@@ -46,7 +46,7 @@ logread -e monitor
 
 ## 注意
 
-V0.9.17 仍需在不同 OpenWrt 固件、PPPoE 和代理环境下实机验证。若路由器使用自定义网络接口、内存紧张或 `pidof` 行为有差异，请先使用 `status` 和 `logread` 验证服务是否正常。
+V0.9.27 仍需在不同 OpenWrt 固件、PPPoE 和代理环境下实机验证。若路由器使用自定义网络接口、内存紧张或 `pidof` 行为有差异，请先使用 `status` 和 `logread` 验证服务是否正常。
 
 旧版管理工具固定引用原发布版本。迁移至新版本时，先从正式 Release 获取与 SHA256SUMS 一致的新管理工具，再执行 upgrade。保留原配置和节点身份。
 ## V0.9.27 可选路由器指标
