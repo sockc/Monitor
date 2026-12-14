@@ -71,14 +71,14 @@ sh /tmp/install-openwrt.sh https://monitor.example.com your-node-id
 
 Linux 先执行 `sudo monitorctl self-update` 更新管理器，再执行 `sudo monitorctl upgrade server` 或升级 Agent。Windows 升级前重新下载上述脚本。OpenWrt 如仍使用旧版管理器，请先按 [OpenWrt 文档](docs/openwrt-agent.md) 更新管理器。
 
-升级前核对 [正式 Release](https://github.com/sockc/Monitor/releases)，不要安装未发布的候选版本。升级保留节点身份及凭据；卸载默认保留配置。Linux Server 可使用 `sudo monitorctl backup` 和 `sudo monitorctl db-maintain`。
+升级前核对 [正式 Release](https://github.com/sockc/Monitor/releases)，不要安装未发布的候选版本。升级保留节点身份及凭据；卸载默认保留配置。Linux Server 可使用 `sudo monitorctl backup` 备份数据。
 
 ## 功能
 
 - 实时 CPU、内存、磁盘、网络速率、流量与节点状态；支持标准、紧凑和列表布局。
 - 自然月及套餐周期流量、到期提醒、节点维护静默、网络质量与开机周期统计。
 - OpenWrt WAN、温度、连接跟踪及 LAN ARP 邻居；Windows 默认出口接口及固定磁盘。
-- Telegram 与 Webhook 告警，支持恢复通知及已支持的节点事件；Telegram 默认关闭。
+- Telegram 与 Webhook 告警，支持恢复通知、节点重启和受控升级结果。Telegram 使用自定义节点名称及中文事件；可独立开启 IPv4、IPv6 地址或 /64 前缀变化、OpenWrt WAN 重拨通知。新增网络通知默认关闭，IP 变化连续三次有效上报确认并在 120 秒窗口合并。
 - SQLite 持久化、轻量历史模式、可配置保留时间与备份；兼容旧 Agent。
 
 ## 安全与数据
