@@ -94,6 +94,7 @@ func collect(name string,prev cpuTimes)(Sample,cpuTimes){
   sample.MemoryUsed=mem.TotalPhys-available
   sample.Memory=winPercent(sample.MemoryUsed,sample.MemoryTotal)
  }
+ sample.FixedDisks=windowsFixedDisks()
  sample.DiskTotal,sample.DiskUsed=windowsDisk()
  sample.Disk=winPercent(sample.DiskUsed,sample.DiskTotal)
  rx,tx,identity,ok:=windowsNetwork();sample.RxBytes=rx;sample.TxBytes=tx;sample.WANInterface=identity;if !ok{sample.WANInterface="unavailable"}
