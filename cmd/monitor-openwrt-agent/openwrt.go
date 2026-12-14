@@ -83,20 +83,32 @@ type wanCache struct {
  device, wan6, override, lan string
  uptime *uint64
  next time.Time
+ observed time.Time
 }
 func (c *wanCache) get() (string,string,*uint64) {
  c.mu.Lock()
  defer c.mu.Unlock()
- if time.Now().Before(c.next) { return c.device,c.wan6,c.uptime }
+ if now:=time.Now(); now.Before(c.next) { return c.device,c.wan6,estimatedWANUptime(c.uptime,c.observed,now) }
  c.device,c.wan6,c.uptime=findWAN(c.override)
- c.next=time.Now().Add(60*time.Second)
+ c.observed=time.Now()
+ c.next=c.observed.Add(60*time.Second)
  if c.device==""{c.next=time.Now().Add(10*time.Second)}
  return c.device,c.wan6,c.uptime
 }
 func (c *wanCache) invalidate(){
  c.mu.Lock();defer c.mu.Unlock()
  // A failed counter read triggers re-discovery, but do not invoke ubus more often than one retry per report.
- c.next=time.Time{}
+ c.device,c.wan6,c.uptime="", "", nil
+ c.observed=time.Time{}
+ // Preserve the discovery deadline to avoid repeated subprocesses on missing interfaces.
+}
+// Extrapolate only within the cache lifetime; the next netifd read is authoritative.
+func estimatedWANUptime(base *uint64, observed, now time.Time) *uint64 {
+ if base==nil || observed.IsZero() || now.Before(observed) {return nil}
+ elapsed:=uint64(now.Sub(observed)/time.Second)
+ if elapsed>60 || *base > ^uint64(0)-elapsed {return nil}
+ value:=*base+elapsed
+ return &value
 }
 func readCounter(path string)*uint64{
  raw,e:=os.ReadFile(path);if e!=nil{return nil}
