@@ -388,10 +388,11 @@ func ingestWithPolicy(ctx context.Context,db *sql.DB,s Sample,token,legacy strin
  if e=recordTrafficIncrementTx(ctx,tx,s);e!=nil{return true,false,e}
  if e=observeTelegramWANTx(ctx,tx,s);e!=nil{return true,false,e}
  if e=observeBootCycleTx(ctx,tx,s);e!=nil{return true,false,e}
+ if e=resetTelegramIPSourceTx(ctx,tx,s);e!=nil{return true,false,e}
  if e=observeTelegramIPsTx(ctx,tx,s);e!=nil{return true,false,e}
  // History carries only the counters needed for legacy traffic queries.
  // Full system metadata is held once per node, not repeated in each row.
- compact,e:=json.Marshal(struct{Uptime uint64 `json:"uptime"`;RX uint64 `json:"rx_bytes"`;TX uint64 `json:"tx_bytes"`;WAN string `json:"wan_interface,omitempty"`;WAN6 string `json:"wan6_interface,omitempty"`;WANUptime *uint64 `json:"wan_uptime,omitempty"`}{s.Uptime,s.RxBytes,s.TxBytes,s.WANInterface,s.WAN6Interface,s.WANUptime});if e!=nil{return true,false,e}
+ compact,e:=json.Marshal(struct{Uptime uint64 `json:"uptime"`;RX uint64 `json:"rx_bytes"`;TX uint64 `json:"tx_bytes"`;WAN string `json:"wan_interface,omitempty"`;WAN6 string `json:"wan6_interface,omitempty"`;WANUptime *uint64 `json:"wan_uptime,omitempty"`;WANIPSource string `json:"wan_ip_source,omitempty"`}{s.Uptime,s.RxBytes,s.TxBytes,s.WANInterface,s.WAN6Interface,s.WANUptime,s.WANIPSource});if e!=nil{return true,false,e}
  if legacyRaw{if _,e=tx.ExecContext(ctx,"INSERT INTO samples(name,ts,cpu,memory,disk,payload) VALUES(?,?,?,?,?,?)",s.Name,s.Timestamp.Unix(),s.CPU,s.Memory,s.Disk,string(compact));e!=nil{return true,false,e}}
  if _,e=tx.ExecContext(ctx,"INSERT INTO traffic_baseline(name,ts,payload) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET ts=excluded.ts,payload=excluded.payload",s.Name,s.Timestamp.Unix(),string(compact));e!=nil{return true,false,e}
  // Uptime coverage is essential, even in minimal mode. One row per observed minute.

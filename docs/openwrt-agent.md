@@ -52,6 +52,11 @@ V0.9.27 仍需在不同 OpenWrt 固件、PPPoE 和代理环境下实机验证。
 ## V0.9.27 可选路由器指标
 
 `wan_device` 可手工指定出口物理/逻辑网卡名，留空使用 netifd 自动识别；`lan_device` 默认 `br-lan`。编辑 owner-only JSON 后重启 Agent。连接跟踪统计为内核 nf_conntrack 当前条数和上限；WAN 时长仅在 netifd 提供时显示。LAN 数量为已解析 IPv4 ARP 邻居（按 MAC 去重），并非精确在线设备数量。无法采集的值不显示。
-## 公网地址检测（V0.9.29 起）
+## WAN 地址检测（V0.9.32 起）
 
-独立 OpenWrt Agent 在后台每两分钟分别通过 IPv4 和 IPv6 HTTPS 请求检测出站公网地址，不阻塞监控上报。失败显示未知，不使用 Server 反向代理地址，也不将私网地址标为公网。透明代理可能影响检测结果；出站公网 IP 不等同于路由器 WAN 接口地址或可入站访问性。设置环境变量 `MONITOR_IP_DETECTION_ENABLED=0` 可关闭检测。现阶段不新增地理位置查询。实际固件及低内存设备仍需实测。
+- 后台每 60 秒查询 netifd 的 wan、wan6 和 PPPoE 动态 wan_6；不调用第三方公网 IP API，也不修改代理、防火墙或策略路由。
+- WAN 私网 IPv4（含运营商 CGNAT）显示实际接口地址，公网 IPv4 显示无直接公网地址。此口径不代表 NAT 外部出口地址，也不保证任何入站可达性。
+- IPv6 仅采用 netifd 报告的实际接口地址，不把委派前缀当成地址。排除已明确标记临时、过期或不适用的地址，仍存在的地址优先保留。未知时不从代理出口补值。
+- wan_device 手工设置时，仅采纳匹配该设备的 netifd 地址；未匹配时显示未知。自定义逻辑接口及多 WAN 固件需实机验证。
+- 先升级 Server 再升级 OpenWrt Agent。旧出站 IP 告警基线在来源切换时重建；未发出的旧 IP 通知取消，后续真实变化继续沿用三次确认及防抖设置。
+- MONITOR_IP_DETECTION_ENABLED=0 仍可关闭地址采集。Linux、Windows 地址采集不变。
