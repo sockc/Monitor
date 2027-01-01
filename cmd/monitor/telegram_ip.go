@@ -5,12 +5,13 @@ import (
  "database/sql"
  "net/netip"
  "strconv"
+ "github.com/sockc/Monitor/internal/wanip"
 )
 
 // Confirm three consecutive valid samples. Unknown values interrupt a
 // candidate but never erase the last confirmed address. State is bounded to
 // one row per node and address mode, and unchanged reports do not write it.
-func isTelegramIPKind(kind string)bool{return kind=="ipv4_changed"||kind=="ipv6_changed"||kind=="ipv6_prefix_changed"}
+func isTelegramIPKind(kind string)bool{return kind=="ipv4_changed"||kind=="ipv6_changed"||kind=="ipv6_prefix_changed"||kind=="wan_ipv4_changed"||kind=="ipv6_pd_changed"}
 
 func canonicalTelegramIP(raw string,family int)string{
  if !validIPFamily(raw,family){return ""}
@@ -22,7 +23,9 @@ func observeTelegramIPsTx(ctx context.Context,tx *sql.Tx,s Sample)error{
  v6:=canonicalTelegramIP(s.PublicIPv6,6)
  prefix:=""
  if v6!=""{a,e:=netip.ParseAddr(v6);if e==nil{prefix=netip.PrefixFrom(a,64).Masked().String()}}
- for _,v:=range []struct{kind,value string}{{"ipv4_changed",v4},{"ipv6_changed",v6},{"ipv6_prefix_changed",prefix}}{
+ wan4,pd:="",""
+ if s.WANIPSource=="netifd"{if wanip.PrivateWAN4(s.WANIPv4){wan4=s.WANIPv4};if p,ok:=wanip.CanonicalPD(s.WANIPv6PD);ok{pd=p}}
+ for _,v:=range []struct{kind,value string}{{"ipv4_changed",v4},{"ipv6_changed",v6},{"ipv6_prefix_changed",prefix},{"wan_ipv4_changed",wan4},{"ipv6_pd_changed",pd}}{
   if e:=observeTelegramIPTx(ctx,tx,s.Name,v.kind,v.value,s.Timestamp.Unix());e!=nil{return e}
  }
  return nil
@@ -45,9 +48,8 @@ func observeTelegramIPTx(ctx context.Context,tx *sql.Tx,node,kind,value string,n
  }
  if _,e=tx.ExecContext(ctx,"UPDATE telegram_ip_state SET stable=?,candidate='',observations=0 WHERE node=? AND kind=?",value,node,kind);e!=nil{return e}
  if stable==""{return nil} // first confirmed address is only a baseline
- var ipv4 bool;var mode string
- if e=tx.QueryRowContext(ctx,"SELECT ipv4,ipv6_mode FROM telegram_network_settings WHERE id=1").Scan(&ipv4,&mode);e!=nil{return e}
- enabled:=kind=="ipv4_changed"&&ipv4||kind=="ipv6_changed"&&mode=="address"||kind=="ipv6_prefix_changed"&&mode=="prefix"
- if !enabled{return nil}
+ var settings telegramNetworkSettings
+ if e=tx.QueryRowContext(ctx,"SELECT ipv4,ipv6_mode,wan,wan_ipv4,ipv6_pd FROM telegram_network_settings WHERE id=1").Scan(&settings.IPv4,&settings.IPv6Mode,&settings.WAN,&settings.WANIPv4,&settings.IPv6PD);e!=nil{return e}
+ if !settings.allows(kind){return nil}
  return enqueueLifecycleTelegramTx(ctx,tx,node,kind,strconv.FormatInt(now,10)+"|"+stable+"|"+value,now)
 }

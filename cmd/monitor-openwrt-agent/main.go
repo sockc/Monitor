@@ -50,6 +50,10 @@ type sample struct {
  WANIPSource string `json:"wan_ip_source,omitempty"`
  WANIPv4 string `json:"wan_ipv4,omitempty"`
  WANIPv6 string `json:"wan_ipv6,omitempty"`
+ WANIPv6PD string `json:"wan_ipv6_pd,omitempty"`
+ PublicIP string `json:"public_ip,omitempty"`
+ AutoLocation string `json:"auto_location,omitempty"`
+ CountryCode string `json:"country_code,omitempty"`
  PublicIPv4 string `json:"public_ipv4,omitempty"`
  PublicIPv6 string `json:"public_ipv6,omitempty"`
  WANInterface string `json:"wan_interface,omitempty"`
@@ -153,13 +157,16 @@ func main(){
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
  qualitySampler.Start(ctx,c.Server)
  ipSampler:=&wanIPSampler{}
+ geoSampler:=&wanGeoSampler{}
+ if os.Getenv("MONITOR_GEO_ENABLED")!="0"&&os.Getenv("MONITOR_IP_DETECTION_ENABLED")!="0"{go geoSampler.run(ctx,ipSampler)}
  if os.Getenv("MONITOR_IP_DETECTION_ENABLED")!="0"{go ipSampler.run(ctx,c.WANDevice)}
  log.Printf("OpenWrt monitor agent %s started",version)
  journal:=agentstability.NewJournal("/tmp/monitor-agent-stability",c.Server,c.Name,c.Token,agentstability.SystemBootID())
  failures:=0
  for ctx.Err()==nil {
   s,next:=collect(c.Name,prev);prev=next;s.BootID=journal.BootID();s.ReportIntervalSeconds=int64(c.Interval)
-  ips:=ipSampler.snapshot();s.WANIPSource="netifd";s.WANIPv4=ips.IPv4;s.WANIPv6=ips.IPv6
+  ips:=ipSampler.snapshot();s.WANIPSource="netifd";s.WANIPv4=ips.IPv4;s.WANIPv6=ips.IPv6;s.WANIPv6PD=ips.PD
+   if g:=geoSampler.snapshot();g.IP!=""&&g.IP==wanip.GeoIP(ips.IPv4,ips.IPv6){s.PublicIP=g.IP;s.AutoLocation=g.Location;s.CountryCode=g.CountryCode}
   if wanip.Public(ips.IPv4,4){s.PublicIPv4=ips.IPv4};if wanip.Public(ips.IPv6,6){s.PublicIPv6=ips.IPv6}
   quality:=qualitySampler.Snapshot();s.NetworkRTTMS=quality.RTTMS;s.NetworkFailurePercent=quality.FailurePercent;s.NetworkICMPLossPercent=quality.ICMPLossPercent;s.NetworkCheckedAt=quality.CheckedAt
   delay:=time.Duration(c.Interval)*time.Second

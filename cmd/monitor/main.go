@@ -36,7 +36,7 @@ func validIPFamily(raw string,family int)bool{
  return false
 }
 
-const monitorVersion="v0.9.32"
+const monitorVersion="v0.9.33"
 type Sample struct {
  Name string `json:"name"`
  Hostname string `json:"hostname"`
@@ -63,6 +63,7 @@ type Sample struct {
  WANIPSource string `json:"wan_ip_source,omitempty"`
  WANIPv4 string `json:"wan_ipv4,omitempty"`
  WANIPv6 string `json:"wan_ipv6,omitempty"`
+ WANIPv6PD string `json:"wan_ipv6_pd,omitempty"`
  PublicIPv4 string `json:"public_ipv4,omitempty"`
  PublicIPv6 string `json:"public_ipv6,omitempty"`
  CPUCores int `json:"cpu_cores,omitempty"`
@@ -389,13 +390,13 @@ func main(){
  })
  mux.HandleFunc("/api/v1/nodes",func(w http.ResponseWriter,r *http.Request){
   if !authorized(w,r){return}
-  geo:=map[string][3]string{};gr,e:=s.db.QueryContext(r.Context(),"SELECT name,public_ip,auto_location,country_code FROM node_geo");if e!=nil{http.Error(w,"database error",500);return};for gr.Next(){var name,ip,location,country string;if gr.Scan(&name,&ip,&location,&country)==nil{geo[name]=[3]string{ip,location,country}}};if e=gr.Err();e!=nil{gr.Close();http.Error(w,"database error",500);return};gr.Close()
+  geo:=map[string][4]string{};gr,e:=s.db.QueryContext(r.Context(),"SELECT name,public_ip,auto_location,country_code,source FROM node_geo");if e!=nil{http.Error(w,"database error",500);return};for gr.Next(){var name,ip,location,country,source string;if gr.Scan(&name,&ip,&location,&country,&source)==nil{geo[name]=[4]string{ip,location,country,source}}};if e=gr.Err();e!=nil{gr.Close();http.Error(w,"database error",500);return};gr.Close()
   meta:=map[string][4]string{};sortOrders:=map[string]int{};rows,e:=s.db.QueryContext(r.Context(),"SELECT name,display_name,group_name,location,notes,sort_order FROM node_metadata");if e!=nil{http.Error(w,"database error",500);return};for rows.Next(){var name,display,group,location,notes string;var sortOrder int;if rows.Scan(&name,&display,&group,&location,&notes,&sortOrder)==nil{meta[name]=[4]string{display,group,location,notes};sortOrders[name]=sortOrder}};if e=rows.Err();e!=nil{rows.Close();http.Error(w,"database error",500);return};rows.Close()
   profiles,e:=readNodeProfiles(r.Context(),s.db);if e!=nil{http.Error(w,"database error",500);return}
   s.RLock();out:=make([]map[string]any,0,len(s.Nodes))
   bootCards,bootErr:=readBootCardSummaries(r.Context(),s.db)
   if bootErr!=nil{bootCards=nil;log.Printf("boot card summary: %v",bootErr)}
-  for _,n:=range s.Nodes{p,exists:=profiles[n.Name];if !exists{p=defaultNodeProfile()};country:=p.CountryCode;if country==""{country=geo[n.Name][2]};out=append(out,map[string]any{"profile":p,"country_code":country,"name":n.Name,"display_name":meta[n.Name][0],"sort_order":sortOrders[n.Name],"group":meta[n.Name][1],"location":func()string{if meta[n.Name][2]!=""{return meta[n.Name][2]};return geo[n.Name][1]}(),"manual_location":meta[n.Name][2],"auto_location":geo[n.Name][1],"public_ip":geo[n.Name][0],"public_ipv4":n.PublicIPv4,"public_ipv6":n.PublicIPv6,"wan_ip_source":n.WANIPSource,"wan_ipv4":n.WANIPv4,"wan_ipv6":n.WANIPv6,"location_source":func()string{if meta[n.Name][2]!=""{return "manual"};if geo[n.Name][1]!=""{return "ip"};return "unknown"}(),"notes":meta[n.Name][3],"hostname":n.Hostname,"os":n.OS,"arch":n.Arch,"cpu":n.CPU,"cpu_cores":n.CPUCores,"cpu_model":n.CPUModel,"agent_version":n.AgentVersion,"load1":n.Load1,"load5":n.Load5,"load15":n.Load15,"swap_total":n.SwapTotal,"swap_used":n.SwapUsed,"disk_read_speed":n.DiskReadSpeed,"disk_write_speed":n.DiskWriteSpeed,"memory_total":n.MemoryTotal,"memory_used":n.MemoryUsed,"fixed_disks":n.FixedDisks,"disk_total":n.DiskTotal,"disk_used":n.DiskUsed,"memory":n.Memory,"disk":n.Disk,"rx_bytes":n.RxBytes,"tx_bytes":n.TxBytes,"uptime":n.Uptime,"boot_stability":bootCards[n.Name],"rx_speed":n.RxSpeed,"tx_speed":n.TxSpeed,"boot_time":bootTimeFromSample(n.Sample),"network_rtt_ms":n.NetworkRTTMS,"network_failure_percent":n.NetworkFailurePercent,"network_icmp_loss_percent":n.NetworkICMPLossPercent,"network_checked_at":n.NetworkCheckedAt,"temperature_c":n.TemperatureC,"wan_interface":n.WANInterface,"wan6_interface":n.WAN6Interface,"overlay_free":n.OverlayFree,"wan_uptime":n.WANUptime,"lan_neighbors":n.LANNeighbors,"conntrack_count":n.ConntrackCount,"conntrack_max":n.ConntrackMax,"last_seen":n.LastSeen,"online":time.Since(n.LastSeen)<30*time.Second})};s.RUnlock()
+  for _,n:=range s.Nodes{p,exists:=profiles[n.Name];if !exists{p=defaultNodeProfile()};g,geoSource:=nodeGeoForSample(n.Sample,geo[n.Name]);country:=p.CountryCode;if country==""{country=g[2]};out=append(out,map[string]any{"profile":p,"country_code":country,"name":n.Name,"display_name":meta[n.Name][0],"sort_order":sortOrders[n.Name],"group":meta[n.Name][1],"location":func()string{if meta[n.Name][2]!=""{return meta[n.Name][2]};return g[1]}(),"manual_location":meta[n.Name][2],"auto_location":g[1],"public_ip":g[0],"public_ipv4":n.PublicIPv4,"public_ipv6":n.PublicIPv6,"wan_ip_source":n.WANIPSource,"wan_ipv4":n.WANIPv4,"wan_ipv6":n.WANIPv6,"wan_ipv6_pd":n.WANIPv6PD,"location_source":func()string{if meta[n.Name][2]!=""{return "manual"};return geoSource}(),"notes":meta[n.Name][3],"hostname":n.Hostname,"os":n.OS,"arch":n.Arch,"cpu":n.CPU,"cpu_cores":n.CPUCores,"cpu_model":n.CPUModel,"agent_version":n.AgentVersion,"load1":n.Load1,"load5":n.Load5,"load15":n.Load15,"swap_total":n.SwapTotal,"swap_used":n.SwapUsed,"disk_read_speed":n.DiskReadSpeed,"disk_write_speed":n.DiskWriteSpeed,"memory_total":n.MemoryTotal,"memory_used":n.MemoryUsed,"fixed_disks":n.FixedDisks,"disk_total":n.DiskTotal,"disk_used":n.DiskUsed,"memory":n.Memory,"disk":n.Disk,"rx_bytes":n.RxBytes,"tx_bytes":n.TxBytes,"uptime":n.Uptime,"boot_stability":bootCards[n.Name],"rx_speed":n.RxSpeed,"tx_speed":n.TxSpeed,"boot_time":bootTimeFromSample(n.Sample),"network_rtt_ms":n.NetworkRTTMS,"network_failure_percent":n.NetworkFailurePercent,"network_icmp_loss_percent":n.NetworkICMPLossPercent,"network_checked_at":n.NetworkCheckedAt,"temperature_c":n.TemperatureC,"wan_interface":n.WANInterface,"wan6_interface":n.WAN6Interface,"overlay_free":n.OverlayFree,"wan_uptime":n.WANUptime,"lan_neighbors":n.LANNeighbors,"conntrack_count":n.ConntrackCount,"conntrack_max":n.ConntrackMax,"last_seen":n.LastSeen,"online":time.Since(n.LastSeen)<30*time.Second})};s.RUnlock()
   w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");json.NewEncoder(w).Encode(out)
  })
  mux.HandleFunc("/",func(w http.ResponseWriter,r *http.Request){

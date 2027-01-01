@@ -55,11 +55,11 @@ func saveTelegramSettings(ctx context.Context,db *sql.DB,in telegramSettingsInpu
  networkChanged:=false
  if in.Network!=nil{
   var oldNetwork telegramNetworkSettings
-  if e=tx.QueryRowContext(ctx,"SELECT ipv4,ipv6_mode,wan FROM telegram_network_settings WHERE id=1").Scan(&oldNetwork.IPv4,&oldNetwork.IPv6Mode,&oldNetwork.WAN);e!=nil{return e}
+  if e=tx.QueryRowContext(ctx,"SELECT ipv4,ipv6_mode,wan,wan_ipv4,ipv6_pd FROM telegram_network_settings WHERE id=1").Scan(&oldNetwork.IPv4,&oldNetwork.IPv6Mode,&oldNetwork.WAN,&oldNetwork.WANIPv4,&oldNetwork.IPv6PD);e!=nil{return e}
   if oldNetwork!=*in.Network{
    networkChanged=true
-   if _,e=tx.ExecContext(ctx,"UPDATE telegram_network_settings SET ipv4=?,ipv6_mode=?,wan=? WHERE id=1",in.Network.IPv4,in.Network.IPv6Mode,in.Network.WAN);e!=nil{return e}
-   if _,e=tx.ExecContext(ctx,`UPDATE telegram_deliveries SET state='cancelled',finished=? WHERE phase='lifecycle' AND state='pending' AND ((kind='ipv4_changed' AND ?=0) OR (kind='ipv6_changed' AND ?<>'address') OR (kind='ipv6_prefix_changed' AND ?<>'prefix') OR (kind='wan_reconnected' AND ?=0))`,now.Unix(),in.Network.IPv4,in.Network.IPv6Mode,in.Network.IPv6Mode,in.Network.WAN);e!=nil{return e}
+   if _,e=tx.ExecContext(ctx,"UPDATE telegram_network_settings SET ipv4=?,ipv6_mode=?,wan=?,wan_ipv4=?,ipv6_pd=? WHERE id=1",in.Network.IPv4,in.Network.IPv6Mode,in.Network.WAN,in.Network.WANIPv4,in.Network.IPv6PD);e!=nil{return e}
+   if _,e=tx.ExecContext(ctx,`UPDATE telegram_deliveries SET state='cancelled',finished=? WHERE phase='lifecycle' AND state='pending' AND ((kind='ipv4_changed' AND ?=0) OR (kind='ipv6_changed' AND ?<>'address') OR (kind='ipv6_prefix_changed' AND ?<>'prefix') OR (kind='wan_reconnected' AND ?=0) OR (kind='wan_ipv4_changed' AND ?=0) OR (kind='ipv6_pd_changed' AND ?=0))`,now.Unix(),in.Network.IPv4,in.Network.IPv6Mode,in.Network.IPv6Mode,in.Network.WAN,in.Network.WANIPv4,in.Network.IPv6PD);e!=nil{return e}
   }
  }
  if c==old{
