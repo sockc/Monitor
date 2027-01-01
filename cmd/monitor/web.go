@@ -56,7 +56,7 @@ const dashboardHTML=`<!doctype html><html lang="zh"><head><meta charset="utf-8">
   <section class="history-panel ui-panel"><div class="panel-title"><h3>历史网络流量</h3></div><p id="detail-traffic" class="muted"></p><p class="field-hint">历史流量为采样估算，可能与服务商计费数据不同。</p></section>
  </div>
  <div class="detail-pane" id="detail-system" role="tabpanel" hidden>
-  <section class="history-panel ui-panel system-detail-panel"><div class="panel-title"><div><h3>网络地址</h3><p class="muted">出站公网地址，不代表 WAN 接口或入站可达性</p></div></div><div id="detail-addresses" class="detail-data-grid system-data-grid"></div></section>
+  <section class="history-panel ui-panel system-detail-panel"><div class="panel-title"><div><h3>网络地址</h3><p class="muted">WAN 分配地址或出站公网地址，不代表入站可达性</p></div></div><div id="detail-addresses" class="detail-data-grid system-data-grid"></div></section>
   <div class="system-detail-columns">
    <section class="history-panel ui-panel system-detail-panel"><div class="panel-title"><div><h3>系统信息</h3><p class="muted">主机、操作系统与 Agent</p></div></div><div id="detail-info" class="detail-data-grid system-data-grid"></div></section>
    <section class="history-panel ui-panel system-detail-panel"><div class="panel-title"><div><h3>硬件资源</h3><p class="muted">处理器、内存与存储</p></div></div><div id="detail-hardware" class="detail-data-grid system-data-grid"></div></section>
