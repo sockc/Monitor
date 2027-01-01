@@ -120,11 +120,13 @@ func openDB(path string)(*sql.DB,error){
  // Older IP-location tables may not have a country code for the flag.
  geoRows,eGeo:=db.Query("PRAGMA table_info(node_geo)")
  if eGeo!=nil{db.Close();return nil,eGeo}
- hasCountry:=false
- for geoRows.Next(){var cid,notnull,pk int;var name,typ string;var def sql.NullString;if eGeo=geoRows.Scan(&cid,&name,&typ,&notnull,&def,&pk);eGeo!=nil{geoRows.Close();db.Close();return nil,eGeo};if name=="country_code"{hasCountry=true}}
+ hasCountry,hasGeoSource:=false,false
+ for geoRows.Next(){var cid,notnull,pk int;var name,typ string;var def sql.NullString;if eGeo=geoRows.Scan(&cid,&name,&typ,&notnull,&def,&pk);eGeo!=nil{geoRows.Close();db.Close();return nil,eGeo};if name=="country_code"{hasCountry=true};if name=="source"{hasGeoSource=true}}
  if eGeo=geoRows.Err();eGeo!=nil{geoRows.Close();db.Close();return nil,eGeo};geoRows.Close()
  if !hasCountry{if _,eGeo=db.Exec("ALTER TABLE node_geo ADD COLUMN country_code TEXT NOT NULL DEFAULT ''");eGeo!=nil{db.Close();return nil,fmt.Errorf("geo migration: %w",eGeo)}}
 
+ if !hasGeoSource{if _,eGeo=db.Exec("ALTER TABLE node_geo ADD COLUMN source TEXT NOT NULL DEFAULT ''");eGeo!=nil{db.Close();return nil,fmt.Errorf("geo source migration: %w",eGeo)}}
+ 
  // Additive migration: preserve existing quota, expiry and all traffic.
  limitRows,eLimit:=db.Query("PRAGMA table_info(node_limits)")
  if eLimit!=nil{db.Close();return nil,eLimit}
@@ -402,7 +404,7 @@ func ingestWithPolicy(ctx context.Context,db *sql.DB,s Sample,token,legacy strin
   if _,e=tx.ExecContext(ctx,"INSERT INTO node_latest(name,ts,payload) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET ts=excluded.ts,payload=excluded.payload",s.Name,s.Timestamp.Unix(),string(b));e!=nil{return true,false,e}
  }
  if s.PublicIP!=""&&s.AutoLocation!=""&&validPublicIP(s.PublicIP){
-  if _,e=tx.ExecContext(ctx,"INSERT INTO node_geo(name,public_ip,auto_location,country_code,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET public_ip=excluded.public_ip,auto_location=excluded.auto_location,country_code=excluded.country_code,updated_at=excluded.updated_at WHERE public_ip<>excluded.public_ip OR auto_location<>excluded.auto_location OR country_code<>excluded.country_code",s.Name,s.PublicIP,s.AutoLocation,s.CountryCode,s.Timestamp.Unix());e!=nil{return true,false,e}
+  if _,e=tx.ExecContext(ctx,"INSERT INTO node_geo(name,public_ip,auto_location,country_code,updated_at,source) VALUES(?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET public_ip=excluded.public_ip,auto_location=excluded.auto_location,country_code=excluded.country_code,updated_at=excluded.updated_at,source=excluded.source WHERE public_ip<>excluded.public_ip OR auto_location<>excluded.auto_location OR country_code<>excluded.country_code OR source<>excluded.source",s.Name,s.PublicIP,s.AutoLocation,s.CountryCode,s.Timestamp.Unix(),wanGeoSource(s));e!=nil{return true,false,e}
  }
  if e=tx.Commit();e!=nil{return true,false,e}
  return true,true,nil

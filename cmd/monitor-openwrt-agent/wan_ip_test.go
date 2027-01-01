@@ -24,3 +24,13 @@ func TestWANAddressSelection(t *testing.T){
  down:=parse(`{"up":false,"device":"eth1","ipv4-address":[{"address":"8.8.4.4"}]}`)
  if got:=selectWANAddress([]wanAddressStatus{down},"","",4);got!=""{t.Fatal("down interface",got)}
 }
+
+func TestWANPDIndependent(t *testing.T){
+ var s wanAddressStatus
+ if e:=json.Unmarshal([]byte(`{"up":true,"l3_device":"pppoe-wan","ipv6-address":[{"address":"2408:8256:1234:1::9"}],"ipv6-prefix":[{"address":"2408:8256:1234:3::","mask":64},{"address":"2408:8256:1234:2::","mask":64},{"address":"fd00::","mask":64},{"address":"2408:8256:1234:4::","mask":64,"valid":0}]}`),&s);e!=nil{t.Fatal(e)}
+ want:="2408:8256:1234:2::/64,2408:8256:1234:3::/64"
+ if got:=selectWANPD([]wanAddressStatus{s},"");got!=want{t.Fatal(got)}
+ s.PD[0],s.PD[1]=s.PD[1],s.PD[0]
+ if got:=selectWANPD([]wanAddressStatus{s},"");got!=want{t.Fatal(got)}
+ if got:=selectWANPD([]wanAddressStatus{s},"eth9");got!=""{t.Fatal(got)}
+}

@@ -19,6 +19,11 @@ func telegramSchema(db *sql.DB)error{
   "CREATE TABLE IF NOT EXISTS telegram_ip_state(node TEXT NOT NULL,kind TEXT NOT NULL,stable TEXT NOT NULL,candidate TEXT NOT NULL,observations INTEGER NOT NULL,PRIMARY KEY(node,kind))",
   "CREATE INDEX IF NOT EXISTS telegram_deliveries_due ON telegram_deliveries(state,next_attempt,id)",
  }{if _,e:=db.Exec(q);e!=nil{return e}}
+ rows,e:=db.Query("PRAGMA table_info(telegram_network_settings)");if e!=nil{return e}
+ cols:=map[string]bool{}
+ for rows.Next(){var cid,nn,pk int;var name,typ string;var def sql.NullString;if e=rows.Scan(&cid,&name,&typ,&nn,&def,&pk);e!=nil{rows.Close();return e};cols[name]=true}
+ e=rows.Err();rows.Close();if e!=nil{return e}
+ for _,col:=range []string{"wan_ipv4","ipv6_pd"}{if !cols[col]{if _,e=db.Exec("ALTER TABLE telegram_network_settings ADD COLUMN "+col+" INTEGER NOT NULL DEFAULT 0");e!=nil{return e}}}
  return nil
 }
 

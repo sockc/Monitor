@@ -60,3 +60,11 @@ V0.9.27 仍需在不同 OpenWrt 固件、PPPoE 和代理环境下实机验证。
 - wan_device 手工设置时，仅采纳匹配该设备的 netifd 地址；未匹配时显示未知。自定义逻辑接口及多 WAN 固件需实机验证。
 - 先升级 Server 再升级 OpenWrt Agent。旧出站 IP 告警基线在来源切换时重建；未发出的旧 IP 通知取消，后续真实变化继续沿用三次确认及防抖设置。
 - MONITOR_IP_DETECTION_ENABLED=0 仍可关闭地址采集。Linux、Windows 地址采集不变。
+
+## WAN 定位与委派前缀（V0.9.33）
+
+- 定位优先使用 netifd 当前 WAN 公网 IPv6，否则使用 WAN 公网 IPv4。Agent 将指定地址发送给现有 ipwho.is 定位服务，并验证响应 IP，绝不把代理出口当作定位地址。定位为 IP 地理归属估计，不代表精确地理位置或入站可达性。
+- 后台查询，失败五分钟后重试，成功缓存 24 小时；换地址至少间隔一分钟查询。可设置 `MONITOR_GEO_ENABLED=0` 关闭查询；关闭 IP 检测也会停止查询。服务端保留已验证的历史 WAN 定位并标记待更新，不使用旧版代理出口定位。
+- IPv6-PD 从 netifd 的 `ipv6-prefix` 获取，与 WAN IPv6 地址独立；多委派前缀排序去重，不从地址推算。
+- Telegram 新增私网/CGNAT WAN IPv4、IPv6-PD 两个独立开关，默认关闭。首次有效值建立基线，三次有效上报确认变更，120 秒合并窗口，空值不触发告警。原公网 IPv4/IPv6 与 WAN 重连开关保留。
+- 先更新服务端，再更新路由器 Agent。

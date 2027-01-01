@@ -6,6 +6,7 @@ import (
  "net/netip"
  "os"
  "os/exec"
+ "strconv"
  "strings"
  "sync"
  "time"
@@ -18,6 +19,7 @@ import (
 // default route nor a successful HTTPS query establishes WAN identity.
 type wanAddress struct {
  Address string `json:"address"`
+ Mask *int `json:"mask"`
  Temporary bool `json:"temporary"`
  Preferred *uint64 `json:"preferred"`
  Valid *uint64 `json:"valid"`
@@ -26,8 +28,9 @@ type wanAddressStatus struct {
  ifStatus
  IPv4 []wanAddress `json:"ipv4-address"`
  IPv6 []wanAddress `json:"ipv6-address"`
+ PD []wanAddress `json:"ipv6-prefix"`
 }
-type wanAddressSnapshot struct { IPv4,IPv6 string }
+type wanAddressSnapshot struct { IPv4,IPv6,PD string }
 func wanAddressDevice(s wanAddressStatus)string{
  if !s.Up{return ""}
  dev:=s.L3Device;if dev==""{dev=s.Device}
@@ -69,6 +72,17 @@ func selectWANAddress(statuses []wanAddressStatus,override,previous string,famil
  best:=candidates[0];for _,a:=range candidates[1:]{if a.Less(best){best=a}}
  return best.String()
 }
+func selectWANPD(statuses []wanAddressStatus,override string)string{
+ var prefixes []string;seen:=map[string]bool{}
+ for _,s:=range statuses{
+  dev:=wanAddressDevice(s);if dev==""||(override!=""&&dev!=override){continue}
+  for _,v:=range s.PD{
+   if v.Mask==nil||(v.Valid!=nil&&*v.Valid==0)||(v.Preferred!=nil&&*v.Preferred==0){continue}
+   p,ok:=wanip.CanonicalPD(v.Address+"/"+strconv.Itoa(*v.Mask));if ok&&p!=""&&!seen[p]{seen[p]=true;prefixes=append(prefixes,p)}
+  }
+ }
+ p,ok:=wanip.CanonicalPD(strings.Join(prefixes,","));if !ok{return ""};return p
+}
 type wanIPSampler struct{mu sync.RWMutex;value wanAddressSnapshot}
 func(s *wanIPSampler)snapshot()wanAddressSnapshot{s.mu.RLock();defer s.mu.RUnlock();return s.value}
 func(s *wanIPSampler)run(ctx context.Context,override string){
@@ -81,6 +95,7 @@ func(s *wanIPSampler)run(ctx context.Context,override string){
   next:=wanAddressSnapshot{
    IPv4:selectWANAddress(statuses,override,previous.IPv4,4),
    IPv6:selectWANAddress(statuses,override,previous.IPv6,6),
+   PD:selectWANPD(statuses,override),
   }
   if ctx.Err()!=nil{return}
   s.mu.Lock();s.value=next;s.mu.Unlock()
